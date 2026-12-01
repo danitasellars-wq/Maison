@@ -259,6 +259,7 @@ async function saveRecipe(editId){
         if(ni<0&&p.step<method.length&&!isHead(method[p.step]))ni=p.step;
         if(ni<0)delete p.step;else p.step=ni;
       });
+      rcProgSave(editId,null);
       Object.assign(item,{title,tags,servings,servingsLabel,prepMin,cookMin,waitMin,ingredients,method,tips,img:recipeImgData||null});
     }
   }else{
@@ -273,30 +274,50 @@ async function saveRecipe(editId){
 }
 // ── recipe page ──
 function viewRecipe(id,servings){const was=activeRecipeId;activeRecipeId=id;recipeServings=servings||null;showSection('recipes');if(was!==id)window.scrollTo(0,0);}
+// Start recipe: tick off ingredients and steps while you cook. Progress is kept on this device only (not synced) so it never touches your saved data.
+function rcProgKey(id){return'maison_rcprog_'+currentUser+'_'+id;}
+function rcProg(id){try{return JSON.parse(localStorage.getItem(rcProgKey(id)))||null;}catch(e){return null;}}
+function rcProgSave(id,p){try{if(p)localStorage.setItem(rcProgKey(id),JSON.stringify(p));else localStorage.removeItem(rcProgKey(id));}catch(e){}}
+async function startRecipe(id){
+  rcProgSave(id,{steps:[],ings:[]});
+  if(!cookModeOn&&'wakeLock' in navigator){try{wakeLock=await navigator.wakeLock.request('screen');wakeLock.addEventListener('release',()=>{wakeLock=null;});cookModeOn=true;}catch(e){}}   // keep the screen awake while cooking
+  viewRecipe(id,recipeServings);
+}
+function finishRecipe(id){rcProgSave(id,null);cookModeStop();viewRecipe(id,recipeServings);}
+function rcToggle(id,kind,i){
+  const p=rcProg(id);if(!p)return;
+  const a=p[kind]=p[kind]||[],k=a.indexOf(i);if(k<0)a.push(i);else a.splice(k,1);
+  rcProgSave(id,p);const y=window.scrollY;showSection('recipes');window.scrollTo(0,y);
+}
 function recipeLeave(){activeRecipeId=null;recipeServings=null;cookModeStop();}
-function recipePicHTML(p,id){return`<div class="rc-pic"><img src="${p.img}" alt="" loading="lazy" onclick="viewPhoto('${p.id}','recipe_photo','${id}')"/><button aria-label="Remove photo" onclick="deleteRecipePhoto('${id}','${p.id}')">×</button></div>`;}
+function recipePicHTML(p,id){return`<div class="rc-pic"><img src="${p.img}" alt="" loading="lazy" onclick="event.stopPropagation();viewPhoto('${p.id}','recipe_photo','${id}')"/><button aria-label="Remove photo" onclick="event.stopPropagation();deleteRecipePhoto('${id}','${p.id}')">×</button></div>`;}
 function renderRecipePage(main,item){
   const id=item.id,base=item.servings||4,cur=recipeServings||base,mult=cur/base,label=item.servingsLabel||'servings';
   const unit=cur===1&&label==='servings'?'serving':label;
+  const prog=rcProg(id),doneS=new Set(prog?prog.steps:[]),doneI=new Set(prog?prog.ings:[]);
   const ing=item.ingredients||[],method=item.method||[],photos=(item.photos||[]).filter(p=>!p.archived);
   const times=[['Prep',item.prepMin],['Cook',item.cookMin],['Resting',item.waitMin]].filter(t=>t[1]);
   const total=(item.prepMin||0)+(item.cookMin||0)+(item.waitMin||0);
   const timesHtml=times.length?`<div class="rc-times">${times.map(([l,m])=>`<div><span>${l}</span>${fmtDur(m)}</div>`).join('')}${times.length>1?`<div class="rc-total"><span>Total</span>${fmtDur(total)}</div>`:''}</div>`:'';
   const ingHtml=ing.length?`<div class="st-h"><span>Ingredients</span><span class="serving-adjust" style="margin:0"><button class="serving-btn" onclick="viewRecipe('${id}',${Math.max(1,cur-1)})">−</button><span class="serving-count">${cur} ${escHtml(unit)}</span><button class="serving-btn" onclick="viewRecipe('${id}',${cur+1})">+</button></span></div>
-    <ul class="ingredient-list rc-ing">${ing.map(line=>{
+    <ul class="ingredient-list rc-ing">${ing.map((line,li)=>{
       if(isHead(line))return`<li class="rc-head">${escHtml(headText(line))}</li>`;
-      if(mult===1)return`<li>${escHtml(line)}</li>`;
+      const tk=prog?` class="tick${doneI.has(li)?' done':''}" onclick="rcToggle('${id}','ings',${li})"`:'';
+      if(mult===1)return`<li${tk}>${escHtml(line)}</li>`;
       const{qty,rest}=parseIngredientLine(line),sp=(line.match(/^\s*(?:\d+\s+\d+\/\d+|\d+\/\d+|\d+\.\d+|\d+)(\s*)/)||['',''])[1];
-      return`<li>${escHtml(qty!=null?`${formatQty(qty*mult)}${sp}${rest}`:rest)}</li>`;
+      return`<li${tk}>${escHtml(qty!=null?`${formatQty(qty*mult)}${sp}${rest}`:rest)}</li>`;
     }).join('')}</ul>`:'';
   let n=0;
+  const stepTotal=noHead(method).length,stepDone=method.filter((l,i)=>!isHead(l)&&doneS.has(i)).length;
+  const nextIdx=prog?method.findIndex((l,i)=>!isHead(l)&&!doneS.has(i)):-1;
   const stepsHtml=method.map((line,i)=>{
     if(isHead(line))return`<div class="rc-stage">${escHtml(headText(line))}</div>`;
     n++;
     const pics=photos.filter(p=>p.step===i);
-    return`<div class="rc-step"><div class="rc-num">${n}</div><div class="rc-step-body"><div class="rc-step-text">${escHtml(line)}</div>${pics.length?`<div class="rc-pics">${pics.map(p=>recipePicHTML(p,id)).join('')}</div>`:''}<button class="rc-addpic" onclick="addRecipePhotos('${id}',${i})">+ Photo</button></div></div>`;
+    const live=prog?` rc-live${doneS.has(i)?' done':''}${i===nextIdx?' next':''}" onclick="rcToggle('${id}','steps',${i})`:'';
+    return`<div class="rc-step${live}"><div class="rc-num">${prog&&doneS.has(i)?'✓':n}</div><div class="rc-step-body"><div class="rc-step-text">${escHtml(line)}</div>${pics.length?`<div class="rc-pics">${pics.map(p=>recipePicHTML(p,id)).join('')}</div>`:''}<button class="rc-addpic" onclick="event.stopPropagation();addRecipePhotos('${id}',${i})">+ Photo</button></div></div>`;
   }).join('');
-  const methodHtml=method.length?`<div class="st-h"><span>Method</span></div>${stepsHtml}`:'';
+  const methodHtml=method.length?`<div class="st-h"><span>Method</span>${prog?`<span class="rc-prog">${stepDone} of ${stepTotal}</span>`:''}</div>${prog?`<div class="rc-bar"><i style="width:${stepTotal?Math.round(stepDone/stepTotal*100):0}%"></i></div>`:''}${stepsHtml}`:'';
   const tips=(item.tips||'').split('\n').map(s=>s.replace(/^\s*[-•*]\s*/,'').trim()).filter(Boolean);
   const tipsHtml=tips.length?`<div class="st-h"><span>Tips</span></div><ul class="rc-tips">${tips.map(t=>`<li>${escHtml(t)}</li>`).join('')}</ul>`:'';
   const general=photos.filter(p=>!(typeof p.step==='number'&&p.step<method.length&&!isHead(method[p.step])));
@@ -305,7 +326,7 @@ function renderRecipePage(main,item){
   main.innerHTML=`<div class="section-rule"><div><div class="section-title">${escHtml(item.title)}</div>${(item.tags||[]).length?`<div class="rc-tags">${item.tags.map(t=>`<span class="recipe-tag">${escHtml(t)}</span>`).join('')}</div>`:''}</div><button class="btn-ghost" onclick="openAddRecipe('${id}')">Edit</button></div>
     ${item.img?`<img class="rc-cover" src="${item.img}" alt=""/>`:''}
     ${timesHtml}
-    <button class="cook-toggle${cookModeOn?' on':''}" onclick="toggleCookMode('${id}',${cur})"><span class="cook-toggle-dot"></span>Cook mode${cookModeOn?' on':''}</button>
+    ${prog?`<div class="rc-livebar"><span>${stepTotal&&stepDone===stepTotal?'All done':`${stepDone} of ${stepTotal} steps`}</span><button class="btn-ghost" onclick="finishRecipe('${id}')">Finish</button></div>`:`<button class="btn-solid sm" onclick="startRecipe('${id}')">Start recipe</button>`}
     ${legacy}${ingHtml}${methodHtml}${tipsHtml}${photosHtml}
     <input type="file" id="rec-extra-photo" accept="image/*" multiple style="display:none"/>
     <div class="rc-foot"><button class="btn-ghost" onclick="addRecipePhotos('${id}',null)">+ Add photo</button><button class="btn-ghost danger" onclick="deleteRecipe('${id}')">Delete recipe</button></div>`;
@@ -345,7 +366,7 @@ function deleteRecipe(id){
     if(item.img){idbDeletePhoto(item.id).catch(()=>{});deleteRemotePhoto(item.id).catch(()=>{});}
     (item.photos||[]).forEach(p=>{idbDeletePhoto(p.id).catch(()=>{});deleteRemotePhoto(p.id).catch(()=>{});});
   }
-  r.items=r.items.filter(i=>i.id!==id);saveData('recipes',r);
+  r.items=r.items.filter(i=>i.id!==id);saveData('recipes',r);rcProgSave(id,null);
   if(activeRecipeId===id)recipeLeave();
   showSection('recipes');
 }

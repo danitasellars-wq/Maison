@@ -894,3 +894,15 @@ body.has-player #main-content{padding-bottom:80px}
 .rc-foot{display:flex;justify-content:space-between;gap:10px;margin-top:34px}
 .rc-timeinputs{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 .rc-timeinputs span{display:block;font-size:12.5px;color:var(--muted)}
+/* start recipe */
+.rc-livebar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 6px 6px 18px;border:1px solid var(--line);border-radius:999px;font-size:15px;font-weight:500}
+.rc-prog{font-family:var(--sans);font-size:14px;color:var(--muted)}
+.rc-bar{height:3px;background:var(--bone);border-radius:2px;margin:2px 0 4px}
+.rc-bar i{display:block;height:100%;background:var(--green);border-radius:2px;transition:width .25s}
+.rc-live{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.rc-live .rc-num{background:none;border:1.5px solid var(--ink);color:var(--ink)}
+.rc-live.done .rc-num{background:var(--green);border-color:var(--green);color:#fff}
+.rc-live.done .rc-step-text{color:var(--muted);text-decoration:line-through}
+.rc-live.next{background:rgba(var(--bone-rgb),.55);margin:0 -10px;padding-left:10px;padding-right:10px;border-radius:8px}
+.rc-ing li.tick{cursor:pointer}
+.rc-ing li.tick.done{color:var(--muted);text-decoration:line-through}
