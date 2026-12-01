@@ -156,7 +156,7 @@ async function rcLinkGo(){
   if(!/^https?:\/\//i.test(url))url='https://'+url;
   msg.innerHTML='<div class="cap-working"><span class="cap-spin"></span>Reading the page…</div>';
   try{const o=await rcFetchRecipe(url);closeModal();rcApplyImported(o);}
-  catch(e){msg.innerHTML=`<p class="cl-hint">${e&&e.message==='norecipe'?'That page has no recipe data I can read.':'Could not open that page.'} Copy the recipe text and use Paste text instead.</p>`;}
+  catch(e){msg.innerHTML=`<p class="cl-hint">${e&&e.message==='norecipe'?'That page has no recipe data I can read.':'That site would not let the app open it.'} Copy the recipe text from the page instead.</p><button class="btn-ghost" onclick="rcTextModal('','Paste a recipe')">Paste text instead</button>`;}
 }
 // Most recipe sites publish the recipe as structured data (schema.org JSON-LD); the page is fetched through a public CORS proxy because
 // a browser may not read other sites directly.
