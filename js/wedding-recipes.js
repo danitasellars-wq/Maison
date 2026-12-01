@@ -178,7 +178,7 @@ function renderRecipes(main){
     const ni=noHead(item.ingredients).length,ns=noHead(item.method).length,tot=(item.prepMin||0)+(item.cookMin||0)+(item.waitMin||0);
     const bits=[tot?fmtDur(tot):'',ni?`${ni} ingredient${ni!==1?'s':''}`:'',ns?`${ns} step${ns!==1?'s':''}`:''].filter(Boolean).join(' · ');
     const summary=item.text?`<div class="recipe-text">${escHtml(item.text.slice(0,180))}${item.text.length>180?'…':''}</div>`:(bits?`<div class="recipe-text">${bits}</div>`:'');
-    return`<div class="recipe-card">${item.img?`<img class="recipe-img" src="${item.img}" loading="lazy" onclick="viewRecipe('${item.id}')"/>`:''}<div class="recipe-body">${(item.tags||[]).map(t=>`<span class="recipe-tag">${escHtml(t)}</span>`).join('')}<div class="recipe-title">${escHtml(item.title)}</div>${summary}<div class="flex-center" style="margin-top:10px"><button class="btn-ghost" style="font-size:12px;padding:4px 12px" onclick="viewRecipe('${item.id}')">View</button><button class="btn-ghost" style="font-size:12px;padding:4px 12px" onclick="openAddRecipe('${item.id}')">Edit</button><button class="btn-ghost danger" style="font-size:12px;padding:4px 12px" onclick="deleteRecipe('${item.id}')">Delete</button></div></div></div>`;
+    return`<div class="recipe-card">${item.img?`<img class="recipe-img" src="${item.img}" loading="lazy" onclick="viewRecipe('${item.id}')"/>`:''}<div class="recipe-body">${(item.tags||[]).map(t=>`<span class="recipe-tag">${escHtml(t)}</span>`).join('')}<div class="recipe-title">${escHtml(item.title)}</div>${item.rating?rcStarsHTML(item.id,item.rating,true):''}${summary}<div class="flex-center" style="margin-top:10px"><button class="btn-ghost" style="font-size:12px;padding:4px 12px" onclick="viewRecipe('${item.id}')">View</button><button class="btn-ghost" style="font-size:12px;padding:4px 12px" onclick="openAddRecipe('${item.id}')">Edit</button><button class="btn-ghost danger" style="font-size:12px;padding:4px 12px" onclick="deleteRecipe('${item.id}')">Delete</button></div></div></div>`;
   }).join('')}</div>`:`<div class="empty"><div class="empty-icon">🍽</div>No recipes yet.</div>`}`;
 }
 function setRecipeFilter(f){recipeFilter=f;showSection('recipes');}
@@ -267,6 +267,7 @@ function rcListHTML(kind,label,addLabel,canHead){
 function renderRecipeForm(main){
   const d=rcDraft,isNew=recipeEdit==='new',e=escHtml;
   main.innerHTML=`<div class="section-rule"><div><div class="section-title">${isNew?'New recipe':'Edit recipe'}</div></div><button class="btn-solid sm" onclick="saveRecipe()">Save</button></div>
+    ${rcImportHTML()}
     <label class="field-label">Recipe name</label><input id="rf-title" class="field-input" placeholder="e.g. Roast chicken" value="${e(d.title)}"/>
     <label class="field-label">Tags (comma separated)</label><input id="rf-tags" class="field-input" placeholder="Dinner, Italian…" value="${e(d.tags)}"/>
     <label class="field-label">Makes</label>
@@ -348,13 +349,11 @@ function renderRecipePage(main,item){
   const times=[['Prep',item.prepMin],['Cook',item.cookMin],['Resting',item.waitMin]].filter(t=>t[1]);
   const total=(item.prepMin||0)+(item.cookMin||0)+(item.waitMin||0);
   const timesHtml=times.length?`<div class="rc-times">${times.map(([l,m])=>`<div><span>${l}</span>${fmtDur(m)}</div>`).join('')}${times.length>1?`<div class="rc-total"><span>Total</span>${fmtDur(total)}</div>`:''}</div>`:'';
-  const ingHtml=ing.length?`<div class="st-h"><span>Ingredients</span><span class="serving-adjust" style="margin:0"><button class="serving-btn" onclick="viewRecipe('${id}',${Math.max(1,cur-1)})">−</button><span class="serving-count">${cur} ${escHtml(unit)}</span><button class="serving-btn" onclick="viewRecipe('${id}',${cur+1})">+</button></span></div>
+  const ingHtml=ing.length?`<div class="st-h"><span>Ingredients</span><span class="serving-adjust" style="margin:0"><button class="serving-btn" onclick="viewRecipe('${id}',${Math.max(1,cur-1)})">−</button><span class="serving-count">${cur} ${escHtml(unit)}</span><button class="serving-btn" onclick="viewRecipe('${id}',${cur+1})">+</button></span></div>${rcUnitsHTML(ing,method)}
     <ul class="ingredient-list rc-ing">${ing.map((line,li)=>{
       if(isHead(line))return`<li class="rc-head">${escHtml(headText(line))}</li>`;
       const tk=prog?` class="tick${doneI.has(li)?' done':''}" onclick="rcToggle('${id}','ings',${li})"`:'';
-      if(mult===1)return`<li${tk}>${escHtml(line)}</li>`;
-      const{qty,rest}=parseIngredientLine(line),sp=(line.match(/^\s*(?:\d+\s+\d+\/\d+|\d+\/\d+|\d+\.\d+|\d+)(\s*)/)||['',''])[1];
-      return`<li${tk}>${escHtml(qty!=null?`${formatQty(qty*mult)}${sp}${rest}`:rest)}</li>`;
+      return`<li${tk}>${escHtml(rcIngLine(line,mult,rcUnitMode()))}</li>`;
     }).join('')}</ul>`:'';
   let n=0;
   const stepTotal=noHead(method).length,stepDone=method.filter((l,i)=>!isHead(l)&&doneS.has(i)).length;
@@ -364,24 +363,27 @@ function renderRecipePage(main,item){
     n++;
     const pics=photos.filter(p=>p.step===i);
     const live=prog?` rc-live${doneS.has(i)?' done':''}${i===nextIdx?' next':''}" onclick="rcToggle('${id}','steps',${i})`:'';
-    return`<div class="rc-step${live}"><div class="rc-num">${prog&&doneS.has(i)?'✓':n}</div><div class="rc-step-body"><div class="rc-step-text">${escHtml(line)}</div>${pics.length?`<div class="rc-pics">${pics.map(p=>recipePicHTML(p,id)).join('')}</div>`:''}<button class="rc-addpic" onclick="event.stopPropagation();addRecipePhotos('${id}',${i})">+ Photo</button></div></div>`;
+    return`<div class="rc-step${live}"><div class="rc-num">${prog&&doneS.has(i)?'✓':n}</div><div class="rc-step-body"><div class="rc-step-text">${rcRich(line,'Step '+n)}</div>${pics.length?`<div class="rc-pics">${pics.map(p=>recipePicHTML(p,id)).join('')}</div>`:''}<button class="rc-addpic" onclick="event.stopPropagation();addRecipePhotos('${id}',${i})">+ Photo</button></div></div>`;
   }).join('');
   const methodHtml=method.length?`<div class="st-h"><span>Method</span>${prog?`<span class="rc-prog">${stepDone} of ${stepTotal}</span>`:''}</div>${prog?`<div class="rc-bar"><i style="width:${stepTotal?Math.round(stepDone/stepTotal*100):0}%"></i></div>`:''}${stepsHtml}`:'';
   const tips=(item.tips||'').split('\n').map(s=>s.replace(/^\s*[-•*]\s*/,'').trim()).filter(Boolean);
   const tipsHtml=tips.length?`<div class="st-h"><span>Tips</span></div><ul class="rc-tips">${tips.map(t=>`<li>${escHtml(t)}</li>`).join('')}</ul>`:'';
-  const general=photos.filter(p=>!(typeof p.step==='number'&&p.step<method.length&&!isHead(method[p.step])));
+  const resultPics=photos.filter(p=>p.result),general=photos.filter(p=>!p.result&&!(typeof p.step==='number'&&p.step<method.length&&!isHead(method[p.step])));
+  const mineHtml=`<div class="st-h"><span>My notes</span></div><textarea id="rc-mynotes" class="field-input" rows="3" placeholder="Your tweaks, oven temperature…" onchange="rcSaveNotes('${id}')">${escHtml(item.myNotes||'')}</textarea><div class="st-h"><span>My results</span><button class="btn-ghost" onclick="addRecipePhotos('${id}',null,true)">+ Add photo</button></div>${resultPics.length?`<div class="rc-pics">${resultPics.map(p=>recipePicHTML(p,id)).join('')}</div>`:''}`;
   const photosHtml=general.length?`<div class="st-h"><span>Photos</span></div><div class="rc-pics">${general.map(p=>recipePicHTML(p,id)).join('')}</div>`:'';
   const legacy=(!ing.length&&!method.length&&item.text)?`<div style="margin-top:12px;font-size:16px;line-height:1.75;white-space:pre-wrap">${escHtml(item.text)}</div>`:'';
   main.innerHTML=`<div class="section-rule"><div><div class="section-title">${escHtml(item.title)}</div>${(item.tags||[]).length?`<div class="rc-tags">${item.tags.map(t=>`<span class="recipe-tag">${escHtml(t)}</span>`).join('')}</div>`:''}</div><button class="btn-ghost" onclick="openAddRecipe('${id}')">Edit</button></div>
     ${item.img?`<img class="rc-cover" src="${item.img}" alt=""/>`:''}
     ${timesHtml}
+    <div class="rc-rate">${rcStarsHTML(id,item.rating||0)}</div>
     ${prog?`<div class="rc-livebar"><span>${stepTotal&&stepDone===stepTotal?'All done':`${stepDone} of ${stepTotal} steps`}</span><button class="btn-ghost" onclick="finishRecipe('${id}')">Finish</button></div>`:`<button class="btn-solid sm" onclick="startRecipe('${id}')">Start recipe</button>`}
-    ${legacy}${ingHtml}${methodHtml}${tipsHtml}${photosHtml}
+    <div class="rf-add rc-acts"><button class="btn-ghost" onclick="shAddRecipe('${id}',${mult})">Add to shopping list</button><button class="btn-ghost" onclick="plPlanRecipe('${id}')">Add to meal planner</button></div>
+    ${legacy}${ingHtml}${methodHtml}${tipsHtml}${mineHtml}${photosHtml}
     <input type="file" id="rec-extra-photo" accept="image/*" multiple style="display:none"/>
     <div class="rc-foot"><button class="btn-ghost" onclick="addRecipePhotos('${id}',null)">+ Add photo</button><button class="btn-ghost danger" onclick="deleteRecipe('${id}')">Delete recipe</button></div>`;
 }
 // Adds one or more photos to a recipe: to a method step when `step` is its line number in the method, otherwise as a general photo.
-function addRecipePhotos(recipeId,step){
+function addRecipePhotos(recipeId,step,result){
   const fi=document.getElementById('rec-extra-photo');if(!fi)return;
   fi.onchange=async e=>{
     const files=Array.from(e.target.files||[]);fi.value='';
@@ -392,7 +394,7 @@ function addRecipePhotos(recipeId,step){
       try{const p=await processPhotoDataURL(raw);thumb=p.thumb;blob=p.blob;}catch(err){}
       const rec=userData('recipes',{items:[]}),item=rec.items.find(i=>i.id===recipeId);if(!item)return;
       item.photos=item.photos||[];
-      const ph={id,img:thumb,date:Date.now(),liked:false,archived:false};if(step!=null)ph.step=step;
+      const ph={id,img:thumb,date:Date.now(),liked:false,archived:false};if(step!=null)ph.step=step;if(result)ph.result=true;
       item.photos.push(ph);
       if(!saveData('recipes',rec))return;
       if(blob)await idbPutPhoto(id,blob);

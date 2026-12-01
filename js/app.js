@@ -8,7 +8,7 @@ const AREAS={
   closet:{name:'Closet',short:'Closet',sub:'Wardrobe, outfits, calendar & packing.'},
   other:{name:'Other',short:'Other',sub:'Wedding, honeymoon, days out, recipes & music.'},
 };
-const SECTION_AREA={home:'house',closet:'closet',wedding:'other',honeymoon:'other',dayout:'other',event:'other',recipes:'other',music:'other'};
+const SECTION_AREA={home:'house',closet:'closet',wedding:'other',honeymoon:'other',dayout:'other',event:'other',recipes:'other',music:'other',shopping:'other',planner:'other'};
 let lastShown=null,mbArea='house';
 const ICON_CAM=`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>`;
 const ICON_PHOTOS=`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>`;
@@ -48,9 +48,12 @@ function showSection(s){
   else if(s==='dayout')renderDayOut(main);
   else if(s==='event')renderEvent(main);
   else if(s==='recipes')renderRecipes(main);
+  else if(s==='shopping')renderShopping(main);
+  else if(s==='planner')renderPlanner(main);
   else if(s==='music')renderMusic(main);
   else if(s==='closet')renderCloset(main);
   renderHeaderNav();renderDock();
+  if(typeof tmRender==='function')tmRender();
   if(changed)window.scrollTo(0,0);
 }
 // Header back button: page → its area → home. Inside Closet it also steps out of the outfit editor / a packing list.
@@ -126,11 +129,15 @@ function areaRows(a){
   }
   const w=userData('wedding',{inspo:[]}),h=userData('honeymoon',{rooms:[]}),d=userData('dayout',{plans:[]}),rec=userData('recipes',{items:[]}),mu=userData('music',{playlists:[]});
   const wF=w.folders||[],wP=[w.inspo||[]].concat(wF.map(f=>f.photos||[])).reduce((s,a)=>s+a.filter(p=>!p.archived).length,0),songs=mu.playlists.reduce((s,p)=>s+(p.songs||[]).length,0);
+  const shN=(userData('shopping',{items:[]}).items||[]).filter(i=>!i.done).length,plD=userData('mealplan',{days:{}}).days||{};
+  let plN=0;{const mo=plMonday(new Date());for(let i=0;i<7;i++){const x=new Date(mo);x.setDate(mo.getDate()+i);plN+=(plD[plIso(x)]||[]).length;}}
   return[
     R('Wedding',w.wdate?new Date(w.wdate+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}):(wF.length||wP?(wF.length?n(wF.length,'folder')+' · ':'')+n(wP,'photo'):''),"weddingFolder=null;showSection('wedding')"),
     R('Honeymoon',h.rooms.length?n(h.rooms.length,'destination'):'',"showSection('honeymoon')"),
     R('Days out',d.plans.length?n(d.plans.length,'plan'):'',"showSection('dayout')"),
     R('Recipes',rec.items.length?n(rec.items.length,'recipe'):'',"showSection('recipes')"),
+    R('Shopping list',shN?n(shN,'item'):'',"showSection('shopping')"),
+    R('Meal planner',plN?n(plN,'meal')+' this week':'',"showSection('planner')"),
     R('Music',mu.playlists.length?n(mu.playlists.length,'playlist')+(songs?' · '+n(songs,'song'):''):'',"showSection('music')"),
   ];
 }
