@@ -906,3 +906,15 @@ body.has-player #main-content{padding-bottom:80px}
 .rc-live.next{background:rgba(var(--bone-rgb),.55);margin:0 -10px;padding-left:10px;padding-right:10px;border-radius:8px}
 .rc-ing li.tick{cursor:pointer}
 .rc-ing li.tick.done{color:var(--muted);text-decoration:line-through}
+/* add / edit recipe form */
+.rf-row{display:flex;align-items:flex-start;gap:8px;margin-bottom:10px}
+.rf-num{flex:0 0 28px;height:28px;margin-top:7px;border-radius:50%;background:var(--ink);color:var(--cream);font-family:var(--sans);font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center}
+.rf-input{flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:16px;font-family:var(--sans);color:var(--ink);background:transparent;resize:none;line-height:1.5;margin:0;overflow:hidden;outline:none}
+.rf-input:focus{border-color:var(--ink)}
+.rf-row.head{margin-top:18px}
+.rf-row.head .rf-input{font-family:var(--serif);font-size:20px;font-weight:600;border-color:var(--ink)}
+.rf-ctl{display:flex;gap:0;margin-top:5px;flex:0 0 auto}
+.rf-ctl button{width:30px;height:32px;border:none;background:none;color:var(--ink);font-size:17px;cursor:pointer;padding:0}
+.rf-ctl button:disabled{opacity:.22;cursor:default}
+.rf-ctl button.del{color:var(--red);font-size:20px}
+.rf-add{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}

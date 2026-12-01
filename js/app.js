@@ -36,7 +36,7 @@ function showSection(s){
   const changed=s!==lastShown;lastShown=s;currentSection=s;
   applyAppearance();
   if(s!=='event'){evStopPoll();evMapDestroy();}
-  if(s!=='recipes'&&activeRecipeId)recipeLeave();
+  if(s!=='recipes'&&(activeRecipeId||recipeEdit))recipeLeave();
   applyWallpaper();
   const main=document.getElementById('main-content');
   if(s==='dashboard')renderDashboard(main);
@@ -61,6 +61,7 @@ function backLabel(){
   if(s==='closet'){if(closetOutfitId&&outfitDraft)return'Outfits';if(closetTab==='packing'&&closetPackId)return'Packing';}
   if(s==='event')return evDay?'Calendar':'Days out';
   if(s==='wedding'&&weddingFolder)return'Wedding';
+  if(s==='recipes'&&recipeEdit)return recipeEdit==='new'?'Recipes':'Recipe';
   if(s==='recipes'&&activeRecipeId)return'Recipes';
   const a=areaOf(s);return a?AREAS[a].short:'Home';
 }
@@ -74,6 +75,7 @@ function goBack(){
   if(s==='dashboard')return;
   if(s.indexOf('area_')===0){showSection('dashboard');return;}
   if(s==='event'){if(evDay){evDay=null;showSection('event');window.scrollTo(0,0);}else{activeEventId=null;showSection('dayout');}return;}
+  if(s==='recipes'&&recipeEdit){recipeEdit=null;rcDraft=null;recipeImgData=null;recipeFullBlobPending=null;showSection('recipes');window.scrollTo(0,0);return;}
   if(s==='recipes'&&activeRecipeId){recipeLeave();showSection('recipes');window.scrollTo(0,0);return;}
   if(s==='wedding'&&weddingFolder){weddingFolder=null;showSection('wedding');window.scrollTo(0,0);return;}
   if(s==='closet'){

@@ -171,13 +171,14 @@ function parseDuration(s){
 }
 function fmtDur(m){m=Math.round(m||0);if(!m)return'';const h=Math.floor(m/60),r=m%60;if(!h)return r+' min';return h+(h===1?' hr':' hrs')+(r?' '+r+' min':'');}
 function renderRecipes(main){
+  if(recipeEdit&&rcDraft){renderRecipeForm(main);return;}
   if(activeRecipeId){const it=userData('recipes',{items:[]}).items.find(i=>i.id===activeRecipeId);if(it){renderRecipePage(main,it);return;}activeRecipeId=null;}
   const r=userData('recipes',{items:[]});const allTags=['All',...new Set(r.items.flatMap(i=>i.tags||[]))];const filtered=recipeFilter==='All'?r.items:r.items.filter(i=>(i.tags||[]).includes(recipeFilter));
   main.innerHTML=`<div class="section-rule"><div><div class="section-title">Recipes</div></div><div class="flex-center">${quickNotesBtn('recipes')}<button class="btn-solid sm" onclick="openAddRecipe()">+ Add recipe</button></div></div><div class="tag-row">${allTags.map(t=>`<button class="tag-pill${recipeFilter===t?' active':''}" onclick="setRecipeFilter('${t}')">${t}</button>`).join('')}</div>${filtered.length?`<div class="recipe-grid">${filtered.map(item=>{
     const ni=noHead(item.ingredients).length,ns=noHead(item.method).length,tot=(item.prepMin||0)+(item.cookMin||0)+(item.waitMin||0);
     const bits=[tot?fmtDur(tot):'',ni?`${ni} ingredient${ni!==1?'s':''}`:'',ns?`${ns} step${ns!==1?'s':''}`:''].filter(Boolean).join(' · ');
     const summary=item.text?`<div class="recipe-text">${escHtml(item.text.slice(0,180))}${item.text.length>180?'…':''}</div>`:(bits?`<div class="recipe-text">${bits}</div>`:'');
-    return`<div class="recipe-card">${item.img?`<img class="recipe-img" src="${item.img}" loading="lazy" onclick="viewRecipe('${item.id}')"/>`:''}<div class="recipe-body">${(item.tags||[]).map(t=>`<span class="recipe-tag">${escHtml(t)}</span>`).join('')}<div class="recipe-title">${escHtml(item.title)}</div>${summary}<div class="flex-center" style="margin-top:10px"><button class="btn-ghost" style="font-size:12px;padding:4px 12px" onclick="viewRecipe('${item.id}')">View</button><button class="btn-ghost danger" style="font-size:12px;padding:4px 12px" onclick="deleteRecipe('${item.id}')">Delete</button></div></div></div>`;
+    return`<div class="recipe-card">${item.img?`<img class="recipe-img" src="${item.img}" loading="lazy" onclick="viewRecipe('${item.id}')"/>`:''}<div class="recipe-body">${(item.tags||[]).map(t=>`<span class="recipe-tag">${escHtml(t)}</span>`).join('')}<div class="recipe-title">${escHtml(item.title)}</div>${summary}<div class="flex-center" style="margin-top:10px"><button class="btn-ghost" style="font-size:12px;padding:4px 12px" onclick="viewRecipe('${item.id}')">View</button><button class="btn-ghost" style="font-size:12px;padding:4px 12px" onclick="openAddRecipe('${item.id}')">Edit</button><button class="btn-ghost danger" style="font-size:12px;padding:4px 12px" onclick="deleteRecipe('${item.id}')">Delete</button></div></div></div>`;
   }).join('')}</div>`:`<div class="empty"><div class="empty-icon">🍽</div>No recipes yet.</div>`}`;
 }
 function setRecipeFilter(f){recipeFilter=f;showSection('recipes');}
@@ -209,56 +210,103 @@ function formatQty(n){
   if(closest)return whole>0?`${whole}${closest}`:closest;
   return String(Math.round(n*100)/100);
 }
+// ── add / edit recipe (a full page, not a pop-up) ──
+// The form works on a draft (`rcDraft`) so nothing is lost if the screen redraws. Ingredients, steps and tips are lists of rows
+// {t:text, h:true if it is a heading, oi:the row's old position when editing (so step photos follow their step), null if new}.
+let recipeEdit=null,rcDraft=null;   // recipeEdit: null | 'new' | the id of the recipe being edited
+function rcRow(t,h){return{t:t||'',h:!!h,oi:null};}
 function openAddRecipe(editId){
-  const r=userData('recipes',{items:[]});
-  const item=editId?r.items.find(i=>i.id===editId):null;
-  recipeImgData=item?(item.img||null):null;
-  openModal(`<div class="modal-head"><div class="modal-title">${item?'Edit recipe':'Add recipe'}</div><button class="modal-close" onclick="closeModal()">×</button></div>
-    <label class="field-label">Recipe name</label><input id="rec-title" class="field-input" placeholder="e.g. Roast Chicken…" value="${item?escHtml(item.title):''}"/>
-    <label class="field-label">Tags (comma separated)</label><input id="rec-tags" class="field-input" placeholder="Dinner, Italian…" value="${item?escHtml((item.tags||[]).join(', ')):''}"/>
-    <label class="field-label">Makes</label>
-    <div style="display:flex;gap:12px"><input id="rec-servings" type="number" min="1" class="field-input" style="max-width:90px" value="${item&&item.servings?item.servings:4}"/><input id="rec-unit" class="field-input" placeholder="servings" value="${item?escHtml(item.servingsLabel||''):''}"/></div>
-    <label class="field-label">Time</label>
-    <div class="rc-timeinputs"><div><span>Prep</span><input id="rec-prep" class="field-input" placeholder="30 min" value="${item?fmtDur(item.prepMin):''}"/></div><div><span>Cook</span><input id="rec-cook" class="field-input" placeholder="20 min" value="${item?fmtDur(item.cookMin):''}"/></div><div><span>Resting</span><input id="rec-wait" class="field-input" placeholder="8 hrs" value="${item?fmtDur(item.waitMin):''}"/></div></div>
-    <label class="field-label">Ingredients</label>
-    <textarea id="rec-ingredients" class="field-input" rows="8" placeholder="# Dough&#10;200g plain flour&#10;2 eggs&#10;# Egg wash&#10;1 egg">${item?escHtml((item.ingredients||[]).join('\n')):''}</textarea>
-    <label class="field-label">Method</label>
-    <textarea id="rec-method" class="field-input" rows="10" placeholder="# Make the dough&#10;Mix the flour and sugar together.&#10;# Bake&#10;Bake for 20 minutes.">${item?escHtml((item.method||[]).join('\n')):''}</textarea>
-    <label class="field-label">Tips</label>
-    <textarea id="rec-tips" class="field-input" rows="4" placeholder="One tip per line">${item?escHtml(item.tips||''):''}</textarea>
-    <label class="field-label">Cover photo</label><button class="btn-ghost" onclick="pickRecipePhoto()">Choose photo</button>
-    <img id="rec-img-preview" style="display:${recipeImgData?'block':'none'};max-height:140px;margin-top:8px" ${recipeImgData?`src="${recipeImgData}"`:''}/>
-    <input type="file" id="rec-file" accept="image/*" style="display:none"/>
-    <div class="modal-row" style="margin-top:14px"><button class="btn-solid sm" onclick="saveRecipe(${item?`'${item.id}'`:'null'})">Save recipe</button><button class="btn-ghost" onclick="closeModal()">Cancel</button></div>`);
+  const item=editId?userData('recipes',{items:[]}).items.find(i=>i.id===editId):null;
+  const rows=a=>(a||[]).map((s,i)=>isHead(s)?{t:headText(s),h:true,oi:i}:{t:s,h:false,oi:i});
+  rcDraft={title:item?item.title:'',tags:item?(item.tags||[]).join(', '):'',servings:item&&item.servings?item.servings:4,unit:item?(item.servingsLabel||''):'',
+    prep:item?fmtDur(item.prepMin):'',cook:item?fmtDur(item.cookMin):'',wait:item?fmtDur(item.waitMin):'',
+    ing:item?rows(item.ingredients):[],method:item?rows(item.method):[],tips:(item&&item.tips?item.tips.split('\n').filter(Boolean):[]).map(t=>rcRow(t))};
+  if(!rcDraft.ing.length)rcDraft.ing.push(rcRow());
+  if(!rcDraft.method.length)rcDraft.method.push(rcRow());
+  recipeImgData=item?(item.img||null):null;recipeFullBlobPending=null;
+  recipeEdit=item?item.id:'new';activeRecipeId=item?item.id:null;
+  showSection('recipes');window.scrollTo(0,0);
 }
+function rcSync(){
+  if(!rcDraft)return;
+  ['title','tags','servings','unit','prep','cook','wait'].forEach(k=>{const e=document.getElementById('rf-'+k);if(e)rcDraft[k]=e.value;});
+  document.querySelectorAll('#main-content [data-rc]').forEach(e=>{const L=rcDraft[e.dataset.rc],r=L&&L[+e.dataset.i];if(r)r.t=e.value;});
+}
+function rcGrowEl(el){el.style.height='auto';el.style.height=(el.scrollHeight+2)+'px';}
+function rcRedraw(kind,idx,focus){
+  const y=window.scrollY;showSection('recipes');window.scrollTo(0,y);
+  if(kind==null)return;
+  setTimeout(()=>{const el=document.querySelector(`[data-rc="${kind}"][data-i="${idx}"]`);if(!el)return;if(focus)el.focus({preventScroll:true});el.scrollIntoView({block:focus?'center':'nearest',behavior:'smooth'});},30);
+}
+function rcAdd(kind,at,head){rcSync();const L=rcDraft[kind],i=at==null?L.length:at;L.splice(i,0,rcRow('',head));rcRedraw(kind,i,true);}
+function rcMove(kind,i,d){rcSync();const L=rcDraft[kind],j=i+d;if(j<0||j>=L.length)return;[L[i],L[j]]=[L[j],L[i]];rcRedraw(kind,j,false);}
+function rcDel(kind,i){rcSync();rcDraft[kind].splice(i,1);rcRedraw();}
+// Enter adds a new row for ingredients and tips (one line each); in a step it is an ordinary new line.
+function rcKey(e,kind,i){if(e.key==='Enter'&&!e.shiftKey&&kind!=='method'){e.preventDefault();rcAdd(kind,i+1);}}
+// Pasting several lines splits them into rows (bullets and step numbers are stripped; a line starting with # becomes a heading).
+function rcPaste(e,kind,i){
+  const txt=((e.clipboardData||window.clipboardData).getData('text')||'');
+  if(!/\n/.test(txt.trim()))return;
+  e.preventDefault();rcSync();
+  const rows=txt.split(/\r?\n/).map(l=>l.trim()).filter(Boolean).map(l=>kind==='method'?l.replace(/^\s*(\d+[\.\)]|step\s*\d+[:\.]?)\s*/i,''):l.replace(/^\s*[-•*]\s*/,''))
+    .map(l=>/^#/.test(l)?rcRow(headText(l).trim(),true):rcRow(l)).filter(r=>r.t);
+  if(!rows.length)return;
+  const L=rcDraft[kind];
+  if(!L[i].t.trim()&&L[i].oi==null)L.splice(i,1,...rows);else L.splice(i+1,0,...rows);
+  rcRedraw(kind,i+rows.length-1,false);
+}
+function rcListHTML(kind,label,addLabel,canHead){
+  const L=rcDraft[kind];let n=0;
+  const rows=L.map((r,i)=>{
+    const ph=r.h?'Heading, e.g. Dough':kind==='ing'?'e.g. 200g plain flour':kind==='method'?(i===0?'Describe the first step':'Describe this step'):'A tip';
+    const num=kind==='method'&&!r.h?`<div class="rf-num">${++n}</div>`:'';
+    return`<div class="rf-row${r.h?' head':''}">${num}<textarea class="rf-input" rows="1" data-rc="${kind}" data-i="${i}" placeholder="${ph}" onkeydown="rcKey(event,'${kind}',${i})" onpaste="rcPaste(event,'${kind}',${i})">${escHtml(r.t)}</textarea><div class="rf-ctl"><button aria-label="Move up" onclick="rcMove('${kind}',${i},-1)"${i===0?' disabled':''}>↑</button><button aria-label="Move down" onclick="rcMove('${kind}',${i},1)"${i===L.length-1?' disabled':''}>↓</button><button class="del" aria-label="Remove" onclick="rcDel('${kind}',${i})">×</button></div></div>`;
+  }).join('');
+  return`<div class="st-h"><span>${label}</span></div>${rows}<div class="rf-add"><button class="btn-ghost" onclick="rcAdd('${kind}')">${addLabel}</button>${canHead?`<button class="btn-ghost" onclick="rcAdd('${kind}',null,true)">+ Add heading</button>`:''}</div>`;
+}
+function renderRecipeForm(main){
+  const d=rcDraft,isNew=recipeEdit==='new',e=escHtml;
+  main.innerHTML=`<div class="section-rule"><div><div class="section-title">${isNew?'New recipe':'Edit recipe'}</div></div><button class="btn-solid sm" onclick="saveRecipe()">Save</button></div>
+    <label class="field-label">Recipe name</label><input id="rf-title" class="field-input" placeholder="e.g. Roast chicken" value="${e(d.title)}"/>
+    <label class="field-label">Tags (comma separated)</label><input id="rf-tags" class="field-input" placeholder="Dinner, Italian…" value="${e(d.tags)}"/>
+    <label class="field-label">Makes</label>
+    <div style="display:flex;gap:12px"><input id="rf-servings" type="number" min="1" class="field-input" style="max-width:90px" value="${e(d.servings)}"/><input id="rf-unit" class="field-input" placeholder="servings" value="${e(d.unit)}"/></div>
+    <label class="field-label">Time</label>
+    <div class="rc-timeinputs"><div><span>Prep</span><input id="rf-prep" class="field-input" placeholder="30 min" value="${e(d.prep)}"/></div><div><span>Cook</span><input id="rf-cook" class="field-input" placeholder="20 min" value="${e(d.cook)}"/></div><div><span>Resting</span><input id="rf-wait" class="field-input" placeholder="8 hrs" value="${e(d.wait)}"/></div></div>
+    <label class="field-label">Cover photo</label><button class="btn-ghost" onclick="pickRecipePhoto()">Choose photo</button>
+    <img id="rec-img-preview" style="display:${recipeImgData?'block':'none'};max-height:140px;margin-top:8px;border-radius:8px" ${recipeImgData?`src="${recipeImgData}"`:''}/>
+    <input type="file" id="rec-file" accept="image/*" style="display:none"/>
+    ${rcListHTML('ing','Ingredients','+ Add ingredient',true)}
+    ${rcListHTML('method','Method','+ Add step',true)}
+    ${rcListHTML('tips','Tips','+ Add tip',false)}
+    <div class="rc-foot"><button class="btn-solid sm" onclick="saveRecipe()">Save recipe</button><button class="btn-ghost" onclick="goBack()">Cancel</button></div>`;
+  setTimeout(()=>document.querySelectorAll('.rf-input').forEach(rcGrowEl),0);
+}
+(function(){const m=document.getElementById('main-content');if(m)m.addEventListener('input',ev=>{if(!recipeEdit||!rcDraft)return;rcSync();if(ev.target.classList&&ev.target.classList.contains('rf-input'))rcGrowEl(ev.target);});})();
 let recipeImgData=null,recipeFullBlobPending=null;
 function pickRecipePhoto(){const fi=document.getElementById('rec-file');fi.onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=async ev=>{
   try{const{thumb,blob}=await processPhotoDataURL(ev.target.result);recipeImgData=thumb;recipeFullBlobPending=blob;}
   catch(err){recipeImgData=ev.target.result;recipeFullBlobPending=null;}
   const p=document.getElementById('rec-img-preview');if(p){p.src=recipeImgData;p.style.display='block';}
 };r.readAsDataURL(f);};fi.click();}
-async function saveRecipe(editId){
-  const title=document.getElementById('rec-title').value.trim();if(!title)return;
-  const v=id=>document.getElementById(id).value;
-  const tags=v('rec-tags').split(',').map(t=>t.trim()).filter(Boolean);
-  const servings=parseInt(v('rec-servings'),10)||4,servingsLabel=v('rec-unit').trim();
-  const prepMin=parseDuration(v('rec-prep')),cookMin=parseDuration(v('rec-cook')),waitMin=parseDuration(v('rec-wait'));
-  const ingredients=parseIngredientLines(v('rec-ingredients'));
-  const method=parseMethodLines(v('rec-method'));
-  const tips=v('rec-tips').split('\n').map(s=>s.trim()).filter(Boolean).join('\n');
+async function saveRecipe(){
+  rcSync();const d=rcDraft;if(!d)return;
+  const editId=recipeEdit==='new'?null:recipeEdit;
+  const title=d.title.trim();
+  if(!title){clToast('Add a recipe name');const e=document.getElementById('rf-title');if(e)e.focus();return;}
+  const clean=L=>L.map(r=>Object.assign({},r,{t:r.t.trim()})).filter(r=>r.t);
+  const ingR=clean(d.ing),metR=clean(d.method),tipR=clean(d.tips);
+  const ingredients=ingR.map(r=>r.h?'# '+r.t:r.t),method=metR.map(r=>r.h?'# '+r.t:r.t),tips=tipR.map(r=>r.t).join('\n');
+  const map={};metR.forEach((r,i)=>{if(r.oi!=null)map[r.oi]=i;});   // old step position → new position
+  const tags=d.tags.split(',').map(t=>t.trim()).filter(Boolean);
+  const servings=parseInt(d.servings,10)||4,servingsLabel=d.unit.trim();
+  const prepMin=parseDuration(d.prep),cookMin=parseDuration(d.cook),waitMin=parseDuration(d.wait);
   const r=userData('recipes',{items:[]});
   let finalId=editId;
   if(editId){
     const item=r.items.find(i=>i.id===editId);
     if(item){
-      // step photos follow their step if the method was edited: match by text first, then by position
-      const old=item.method||[];
-      (item.photos||[]).forEach(p=>{
-        if(typeof p.step!=='number')return;
-        let ni=method.indexOf(old[p.step]);
-        if(ni<0&&p.step<method.length&&!isHead(method[p.step]))ni=p.step;
-        if(ni<0)delete p.step;else p.step=ni;
-      });
+      (item.photos||[]).forEach(p=>{if(typeof p.step!=='number')return;const ni=map[p.step];if(ni!=null&&!isHead(method[ni]))p.step=ni;else delete p.step;});
       rcProgSave(editId,null);
       Object.assign(item,{title,tags,servings,servingsLabel,prepMin,cookMin,waitMin,ingredients,method,tips,img:recipeImgData||null});
     }
@@ -266,10 +314,11 @@ async function saveRecipe(editId){
     finalId=uid();
     r.items.push({id:finalId,title,tags,servings,servingsLabel,prepMin,cookMin,waitMin,ingredients,method,tips,img:recipeImgData||null,date:Date.now(),photos:[]});
   }
-  saveData('recipes',r);
+  if(!saveData('recipes',r))return;
   if(recipeFullBlobPending&&finalId)await idbPutPhoto(finalId,recipeFullBlobPending);
-  recipeImgData=null;recipeFullBlobPending=null;
-  closeModal();showSection('recipes');
+  recipeImgData=null;recipeFullBlobPending=null;recipeEdit=null;rcDraft=null;
+  activeRecipeId=finalId;recipeServings=null;
+  showSection('recipes');window.scrollTo(0,0);
   syncPhotosSoon();
 }
 // ── recipe page ──
@@ -289,7 +338,7 @@ function rcToggle(id,kind,i){
   const a=p[kind]=p[kind]||[],k=a.indexOf(i);if(k<0)a.push(i);else a.splice(k,1);
   rcProgSave(id,p);const y=window.scrollY;showSection('recipes');window.scrollTo(0,y);
 }
-function recipeLeave(){activeRecipeId=null;recipeServings=null;cookModeStop();}
+function recipeLeave(){activeRecipeId=null;recipeServings=null;recipeEdit=null;rcDraft=null;cookModeStop();}
 function recipePicHTML(p,id){return`<div class="rc-pic"><img src="${p.img}" alt="" loading="lazy" onclick="event.stopPropagation();viewPhoto('${p.id}','recipe_photo','${id}')"/><button aria-label="Remove photo" onclick="event.stopPropagation();deleteRecipePhoto('${id}','${p.id}')">×</button></div>`;}
 function renderRecipePage(main,item){
   const id=item.id,base=item.servings||4,cur=recipeServings||base,mult=cur/base,label=item.servingsLabel||'servings';
