@@ -36,6 +36,7 @@ function showSection(s){
   const changed=s!==lastShown;lastShown=s;currentSection=s;
   applyAppearance();
   if(s!=='event'){evStopPoll();evMapDestroy();}
+  if(s!=='recipes'&&activeRecipeId)recipeLeave();
   applyWallpaper();
   const main=document.getElementById('main-content');
   if(s==='dashboard')renderDashboard(main);
@@ -60,6 +61,7 @@ function backLabel(){
   if(s==='closet'){if(closetOutfitId&&outfitDraft)return'Outfits';if(closetTab==='packing'&&closetPackId)return'Packing';}
   if(s==='event')return evDay?'Calendar':'Days out';
   if(s==='wedding'&&weddingFolder)return'Wedding';
+  if(s==='recipes'&&activeRecipeId)return'Recipes';
   const a=areaOf(s);return a?AREAS[a].short:'Home';
 }
 function renderHeaderNav(){
@@ -72,6 +74,7 @@ function goBack(){
   if(s==='dashboard')return;
   if(s.indexOf('area_')===0){showSection('dashboard');return;}
   if(s==='event'){if(evDay){evDay=null;showSection('event');window.scrollTo(0,0);}else{activeEventId=null;showSection('dayout');}return;}
+  if(s==='recipes'&&activeRecipeId){recipeLeave();showSection('recipes');window.scrollTo(0,0);return;}
   if(s==='wedding'&&weddingFolder){weddingFolder=null;showSection('wedding');window.scrollTo(0,0);return;}
   if(s==='closet'){
     if(closetOutfitId&&outfitDraft){clCloseEditor();return;}
@@ -137,10 +140,11 @@ function renderArea(main,a){
 
 // ── MODAL ──
 function openModal(html){document.getElementById('modal-box').innerHTML=html;document.getElementById('modal').style.display='flex';}
-function closeModal(){document.getElementById('modal').style.display='none';document.getElementById('modal-box').innerHTML='';if(wakeLock){wakeLock.release().catch(()=>{});wakeLock=null;}cookModeOn=false;}
+function closeModal(){document.getElementById('modal').style.display='none';document.getElementById('modal-box').innerHTML='';if(!activeRecipeId)cookModeStop();}
 
 // ── COOK MODE (keeps screen awake) ──
 let wakeLock=null,cookModeOn=false;
+function cookModeStop(){if(wakeLock){wakeLock.release().catch(()=>{});wakeLock=null;}cookModeOn=false;}
 async function toggleCookMode(id,servings){
   const turningOn=!cookModeOn;
   if(turningOn){
@@ -280,7 +284,7 @@ function navigateToPhoto(type,contextId,sectionKey){
   else if(sectionKey==='wedding'){weddingFolder=type==='wedding_folder'?contextId:'inspo';showSection('wedding');}
   else if(sectionKey==='honeymoon'){if(type==='honeymoon_room')activeHoneymoonRoomId=contextId;honeymoonTab=type==='honeymoon_room'?'rooms':'inspo';showSection('honeymoon');}
   else if(sectionKey==='dayout'){activeDayOutId=contextId;showSection('dayout');}
-  else if(sectionKey==='recipes'){closeSidePanel();showSection('recipes');}
+  else if(sectionKey==='recipes'){closeSidePanel();if(type==='recipe_photo')activeRecipeId=contextId;showSection('recipes');}
 }
 function updatePanelBadge(){
   if(!currentUser)return;const liked=getAllPhotos(false).filter(e=>e.photo.liked).length;

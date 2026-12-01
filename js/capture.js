@@ -4,7 +4,7 @@
 // pre-selected); on the home screen every destination is offered. Everything lands in the All photos gallery too.
 function capturePreselect(opts){
   const s=currentSection,has=v=>opts.some(o=>o.v===v);
-  const want=s==='home'&&activeRoomId?'home_'+activeRoomId:s==='wedding'?(weddingFolder&&weddingFolder!=='inspo'?'wedding_'+weddingFolder:'wedding'):s==='honeymoon'?'honeymoon':s==='dayout'&&activeDayOutId?'dayout_'+activeDayOutId:s==='recipes'?'recipes_new':null;
+  const want=s==='home'&&activeRoomId?'home_'+activeRoomId:s==='wedding'?(weddingFolder&&weddingFolder!=='inspo'?'wedding_'+weddingFolder:'wedding'):s==='honeymoon'?'honeymoon':s==='dayout'&&activeDayOutId?'dayout_'+activeDayOutId:s==='recipes'?(activeRecipeId?'recipe_'+activeRecipeId:'recipes_new'):null;
   if(want&&has(want))return want;
   const last=localStorage.getItem('maison_lastdest');
   return last&&has(last)?last:opts[0].v;
