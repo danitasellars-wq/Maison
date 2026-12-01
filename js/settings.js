@@ -176,6 +176,11 @@ function openSettings(){
     </div>
     <hr class="divider"/>
     <div style="margin-bottom:20px">
+      <div class="field-label" style="margin-bottom:8px">Import</div>
+      <button class="btn-ghost" onclick="closeModal();openImportBox()">Import from Claude</button>
+    </div>
+    <hr class="divider"/>
+    <div style="margin-bottom:20px">
       <div class="field-label" style="margin-bottom:8px">Feedback</div>
       <p style="font-size:13px;color:var(--muted);margin-bottom:12px">Share ideas, report bugs, or suggest features.</p>
       <button class="btn-ghost" onclick="closeModal();openFeedback()">Send feedback</button>
