@@ -34,14 +34,26 @@ function refreshSection(){
 document.addEventListener('focusout',()=>{if(!pendingSectionRefresh)return;setTimeout(()=>{if(pendingSectionRefresh&&!userIsTyping())refreshSection();},400);});
 // ── Christmas touches: December only, they switch themselves off on 1 January (and back on next December) ──
 function xmasOn(){return new Date().getMonth()===11;}
+let xmTimer=null;
 function xmasApply(){
   const on=xmasOn();document.documentElement.classList.toggle('xmas',on);
+  if(!on){if(xmTimer){clearTimeout(xmTimer);xmTimer=null;}const s=document.getElementById('xm-snow');if(s)s.remove();return;}
+  if(!xmTimer&&document.body&&!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches))xmTimer=setTimeout(xmFlurry,3000+Math.random()*4000);
+}
+// A flurry: a handful of little snowflakes drift down for a few seconds, then nothing until the next one, 30 to 80 seconds later.
+function xmFlurry(){
+  xmTimer=null;
+  if(!xmasOn()){xmasApply();return;}
+  if(document.hidden){xmTimer=setTimeout(xmFlurry,15000);return;}
   let s=document.getElementById('xm-snow');
-  if(on&&!s&&document.body){
-    s=document.createElement('div');s.id='xm-snow';s.setAttribute('aria-hidden','true');let h='';
-    for(let i=0;i<14;i++){const sz=3+Math.round(Math.random()*3);h+=`<i style="left:${Math.round(Math.random()*100)}%;width:${sz}px;height:${sz}px;animation-duration:${14+Math.round(Math.random()*12)}s;animation-delay:-${Math.round(Math.random()*20)}s"></i>`;}
-    s.innerHTML=h;document.body.appendChild(s);
-  }else if(!on&&s)s.remove();
+  if(!s){s=document.createElement('div');s.id='xm-snow';s.setAttribute('aria-hidden','true');document.body.appendChild(s);}
+  const n=10+Math.floor(Math.random()*9);
+  for(let i=0;i<n;i++){
+    const f=document.createElement('i'),sz=9+Math.round(Math.random()*7);
+    f.style.cssText=`left:${Math.round(Math.random()*96)}%;width:${sz}px;height:${sz}px;animation-duration:${(6+Math.random()*5).toFixed(1)}s;animation-delay:${(Math.random()*4).toFixed(2)}s;--dx:${Math.round(Math.random()*70-35)}px`;
+    f.addEventListener('animationend',()=>f.remove());s.appendChild(f);
+  }
+  xmTimer=setTimeout(xmFlurry,30000+Math.random()*50000);
 }
 xmasApply();
 function showSection(s){
