@@ -32,7 +32,20 @@ function refreshSection(){
   pendingSectionRefresh=false;showSection(currentSection);
 }
 document.addEventListener('focusout',()=>{if(!pendingSectionRefresh)return;setTimeout(()=>{if(pendingSectionRefresh&&!userIsTyping())refreshSection();},400);});
+// ── Christmas touches: December only, they switch themselves off on 1 January (and back on next December) ──
+function xmasOn(){return new Date().getMonth()===11;}
+function xmasApply(){
+  const on=xmasOn();document.documentElement.classList.toggle('xmas',on);
+  let s=document.getElementById('xm-snow');
+  if(on&&!s&&document.body){
+    s=document.createElement('div');s.id='xm-snow';s.setAttribute('aria-hidden','true');let h='';
+    for(let i=0;i<14;i++){const sz=3+Math.round(Math.random()*3);h+=`<i style="left:${Math.round(Math.random()*100)}%;width:${sz}px;height:${sz}px;animation-duration:${14+Math.round(Math.random()*12)}s;animation-delay:-${Math.round(Math.random()*20)}s"></i>`;}
+    s.innerHTML=h;document.body.appendChild(s);
+  }else if(!on&&s)s.remove();
+}
+xmasApply();
 function showSection(s){
+  xmasApply();
   const changed=s!==lastShown;lastShown=s;currentSection=s;
   applyAppearance();
   if(s!=='event'){evStopPoll();evMapDestroy();}
