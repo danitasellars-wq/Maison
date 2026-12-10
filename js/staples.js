@@ -233,3 +233,54 @@ function stModalAddOcc(){
   w.insertAdjacentHTML('beforeend',`<div class="rf-row" style="align-items:center;margin-bottom:8px"><input class="field-input pk-on" list="occ-names" placeholder="e.g. Walk" style="margin:0;flex:1;min-width:0" autocomplete="off"/><input class="field-input pk-oc" type="number" min="1" value="1" style="margin:0;width:70px"/><button type="button" class="st-x" aria-label="Remove" onclick="this.parentNode.remove()">×</button></div>`);
   const i=w.querySelectorAll('.pk-on');if(i.length)i[i.length-1].focus();
 }
+
+// ── "Don't forget": things you usually pack that are not on this list yet ──
+// Learned from the person's OTHER packing lists, so it gets better the more lists they keep. An item is flagged when it was on at least
+// 2 of their other lists and on at least 60% of them, or (more specific) on at least 60% of their other lists that had the same occasion,
+// e.g. walking socks on every Walk trip. Wardrobe pieces (including ones that came in through outfits) and one-off items both count.
+// "x" means not needed: that item is not flagged for this person again (staples.forgetNo[personId]).
+function stForgotten(p){
+  const c=closetData(),d=stData(),def=d.people[0].id,who=q=>(q.peopleIds&&q.peopleIds.length?q.peopleIds:[def]);
+  const per=who(p)[0],no=new Set((d.forgetNo||{})[per]||[]);
+  const others=c.packing.filter(q=>q.id!==p.id&&q.type!=='capsule'&&who(q).indexOf(per)>=0);
+  if(others.length<2)return[];
+  const info={},keysOf=q=>{
+    const set=new Set();
+    clPackItems(c,q).forEach(e=>{const k='p:'+e.id;set.add(k);info[k]=info[k]||{kind:'piece',name:e.item.name,thumb:e.item.thumb};});
+    (q.custom||[]).forEach(x=>{const n=stNorm(x.text);if(!n)return;const k='c:'+n;set.add(k);info[k]=info[k]||{kind:'custom',name:String(x.text).trim()};});
+    return set;
+  };
+  const lists=others.map(q=>({q,keys:keysOf(q)})),cur=keysOf(p);
+  const have=new Set((d.people.find(x=>x.id===per)||{items:[]}).items.map(s=>stNorm(s.name)));
+  (p.staples||[]).forEach(x=>have.add(stNorm(x.name)));
+  const out={},ok=(k)=>!cur.has(k)&&!no.has(k)&&!(k.charAt(0)==='c'&&have.has(k.slice(2)));
+  const count=(subset,reason)=>{
+    if(subset.length<2)return;
+    const cnt={};subset.forEach(l=>l.keys.forEach(k=>{cnt[k]=(cnt[k]||0)+1;}));
+    Object.keys(cnt).forEach(k=>{
+      if(!ok(k)||cnt[k]<2||cnt[k]/subset.length<0.6)return;
+      const score=cnt[k]/subset.length+cnt[k]/100;
+      if(!out[k]||(reason.occ&&!out[k].occ))out[k]={key:k,score,why:reason.occ?`Usually for ${reason.occ} (${cnt[k]} of ${subset.length} trips)`:`Usually packed (${cnt[k]} of ${subset.length} trips)`,occ:!!reason.occ};
+    });
+  };
+  (p.occasions||[]).forEach(o=>{const n=stNorm(o.name);count(lists.filter(l=>(l.q.occasions||[]).some(x=>stNorm(x.name)===n)),{occ:o.name});});
+  count(lists,{});
+  return Object.keys(out).map(k=>Object.assign({},out[k],info[k])).sort((a,b)=>b.score-a.score).slice(0,8);
+}
+function stForgetHTML(p){
+  const fl=stForgotten(p);if(!fl.length)return'';
+  return`<div class="st-h"><span>Don't forget</span></div>`+fl.map(f=>`<div class="pk-row">${f.thumb?`<img class="pk-thumb" src="${f.thumb}" alt=""/>`:''}<div style="flex:1;min-width:0"><div class="of-name">${escHtml(f.name)}</div><div class="of-meta">${escHtml(f.why)}</div></div><button class="btn-ghost" style="padding:4px 12px" onclick="stForgetAdd('${p.id}','${f.key}')">Add</button><button class="st-x" aria-label="Not needed" onclick="stForgetNo('${p.id}','${f.key}')">×</button></div>`).join('');
+}
+function stForgetAdd(pid,key){
+  stMutate(pid,p=>{
+    const f=stForgotten(p).find(x=>x.key===key);if(!f)return;
+    if(f.kind==='piece'){p.extraItemIds=p.extraItemIds||[];const id=key.slice(2);if(p.extraItemIds.indexOf(id)<0)p.extraItemIds.push(id);}
+    else{p.custom=p.custom||[];p.custom.push({id:uid(),text:f.name,done:false});}
+  });
+}
+function stForgetNo(pid,key){
+  const c=closetData(),p=c.packing.find(x=>x.id===pid);if(!p)return;
+  const d=stData(),per=(p.peopleIds&&p.peopleIds[0])||d.people[0].id;
+  d.forgetNo=d.forgetNo||{};(d.forgetNo[per]=d.forgetNo[per]||[]).push(key);stSave(d);
+  const y=window.scrollY;showSection('closet');window.scrollTo(0,y);
+}

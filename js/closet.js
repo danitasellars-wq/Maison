@@ -738,11 +738,13 @@ function clPackDetailHTML(c){
     <div class="of-tag">${p.type==='capsule'?'Capsule':'Trip'}</div>
     <div class="section-title" style="font-size:24px">${escHtml(p.name)}</div>
     <div class="st-bar-track" style="margin:10px 0 4px"><div class="st-bar-fill green" style="width:${pr.tot?pr.done/pr.tot*100:0}%"></div></div>
-    <div class="of-meta" style="margin-bottom:18px">${pr.done} of ${pr.tot} packed · ${pr.pieces} piece${pr.pieces!==1?'s':''} from ${outs.length} outfit${outs.length!==1?'s':''}</div>
+    <div class="of-meta" style="margin-bottom:14px">${pr.done} of ${pr.tot} packed · ${pr.pieces} piece${pr.pieces!==1?'s':''} from ${outs.length} outfit${outs.length!==1?'s':''}</div>
+    <div class="rf-add" style="margin:0 0 18px"><button class="btn-solid sm" onclick="clPackOpenOutfits('${p.id}')">Add outfits</button><button class="btn-ghost" onclick="clPackOpenPieces('${p.id}')">Add pieces</button></div>
+    ${p.type==='capsule'?'':stForgetHTML(p)}
     ${p.type==='capsule'?'':stPackSectionHTML(p)}
-    <div class="st-h"><span>Outfits</span><button class="btn-ghost" style="padding:4px 10px" onclick="clPackOutfitsModal('${p.id}')">+ Add outfits</button></div>
+    <div class="st-h"><span>Outfits</span></div>
     ${outs.length?`<div class="of-grid sm" style="margin-bottom:18px">${outs.map(o=>`<div class="of-pick">${clMiniBoard(c,o)}<div class="flex-between" style="flex-wrap:nowrap;gap:4px;margin-top:3px"><div class="of-name" style="font-size:12px">${escHtml(o.name)}</div><button class="btn-ghost danger" style="padding:0 6px;font-size:12px" onclick="clPackRemoveOutfit('${p.id}','${o.id}')">×</button></div></div>`).join('')}</div>`:``}
-    <div class="st-h"><span>Pack these</span><span class="flex-center" style="gap:6px"><button class="btn-ghost" style="padding:4px 10px" onclick="clPackPieceModal('${p.id}')">+ Add a piece</button>${pr.done?`<button class="btn-ghost" style="padding:4px 10px" onclick="clPackUncheck('${p.id}')">Reset ticks</button>`:''}</span></div>
+    <div class="st-h"><span>Pack these</span><span class="flex-center" style="gap:6px">${pr.done?`<button class="btn-ghost" style="padding:4px 10px" onclick="clPackUncheck('${p.id}')">Reset ticks</button>`:''}</span></div>
     ${groups||`<p class="cl-hint">No pieces yet.</p>`}
     <div class="st-h" style="margin-top:22px"><span>Everything else</span></div>
     ${customRows}
@@ -784,20 +786,41 @@ function clDeletePack(pid){
   const c=closetData(),p=c.packing.find(x=>x.id===pid);if(!p||!confirm(`Delete the packing list "${p.name}"?`))return;
   c.packing=c.packing.filter(x=>x.id!==pid);saveCloset(c);closetPackId=null;showSection('closet');
 }
+let pkOf={occ:'all',season:'all'},pkPc='All';
+function clPackOpenOutfits(pid){pkOf={occ:'all',season:'all'};clPackOutfitsModal(pid);}
+function clPackShownOutfits(c){return c.outfits.filter(o=>{const t=clOutfitTags(c,o);return(pkOf.occ==='all'||t.occ.indexOf(pkOf.occ)>=0)&&(pkOf.season==='all'||t.seasons.indexOf(pkOf.season)>=0);});}
 function clPackOutfitsModal(pid){
   const c=closetData(),p=c.packing.find(x=>x.id===pid);if(!p)return;
-  const sel=new Set(p.outfitIds||[]);
+  const sel=new Set(p.outfitIds||[]),list=clPackShownOutfits(c);
+  const chips=(kind,arr)=>`<div class="tag-row" style="margin-bottom:8px">${[['all','All']].concat(arr).map(([k,l])=>`<button class="tag-pill${pkOf[kind]===k?' active':''}" onclick="pkOf.${kind}='${k}';clPackOutfitsModal('${pid}')">${l}</button>`).join('')}</div>`;
   openModal(`<div class="modal-head"><div class="modal-title">Add outfits</div><button class="modal-close" onclick="closeModal()">×</button></div>
-    ${c.outfits.length?`<div class="of-grid sm">${c.outfits.map(o=>`<div class="of-pick${sel.has(o.id)?' on':''}" onclick="clPackToggleOutfit('${pid}','${o.id}')">${clMiniBoard(c,o)}<div class="of-name" style="font-size:12px;margin-top:3px">${escHtml(o.name)}</div></div>`).join('')}</div>`:`<p class="cl-hint">No outfits yet.</p>`}
-    <div class="modal-row" style="margin-top:16px"><button class="btn-solid sm" onclick="closeModal()">Done</button></div>`);
+    ${c.outfits.length?`${chips('occ',CL_OCC)}${chips('season',CL_SEASONS)}
+    ${list.length?`<div class="of-grid sm">${list.map(o=>`<div class="of-pick${sel.has(o.id)?' on':''}" onclick="clPackToggleOutfit('${pid}','${o.id}',this)">${clMiniBoard(c,o)}<div class="of-name" style="font-size:12px;margin-top:3px">${escHtml(o.name)}</div></div>`).join('')}</div>`:`<p class="cl-hint">No outfits match.</p>`}`:`<p class="cl-hint">No outfits yet. Build some in Outfits.</p>`}
+    <div class="modal-row" style="margin-top:16px"><button class="btn-solid sm" onclick="closeModal()">Done</button>${list.length>1?`<button class="btn-ghost" onclick="clPackAllOutfits('${pid}')">Add all ${list.length}</button>`:''}</div>`);
 }
-function clPackToggleOutfit(pid,oid){clPackMutate(pid,p=>{p.outfitIds=p.outfitIds||[];const i=p.outfitIds.indexOf(oid);if(i>=0)p.outfitIds.splice(i,1);else p.outfitIds.push(oid);},clPackOutfitsModal);}
+function clPackAllOutfits(pid){
+  clPackMutate(pid,(p,c)=>{p.outfitIds=p.outfitIds||[];clPackShownOutfits(c).forEach(o=>{if(p.outfitIds.indexOf(o.id)<0)p.outfitIds.push(o.id);});});
+  clPackOutfitsModal(pid);
+}
+function clPackToggleOutfit(pid,oid,el){
+  clPackMutate(pid,p=>{p.outfitIds=p.outfitIds||[];const i=p.outfitIds.indexOf(oid);if(i>=0)p.outfitIds.splice(i,1);else p.outfitIds.push(oid);});
+  if(el)el.classList.toggle('on');   // the pop-up stays where it is, so several outfits can be picked in a row
+}
+function clPackOpenPieces(pid){pkPc='All';clPackPieceModal(pid);}
 function clPackPieceModal(pid){
   const c=closetData(),p=c.packing.find(x=>x.id===pid);if(!p)return;
-  const have=new Set(clPackItems(c,p).map(e=>e.id)),list=c.items.filter(i=>!have.has(i.id));
-  openModal(`<div class="modal-head"><div class="modal-title">Add a piece</div><button class="modal-close" onclick="closeModal()">×</button></div>
-    ${list.length?`<div class="of-grid sm">${list.map(i=>`<div class="of-pick" onclick="clPackAddPiece('${pid}','${i.id}')"><div class="mini-board" style="aspect-ratio:1"><img src="${i.thumb}" alt="" style="left:6%;top:6%;width:88%"/></div><div class="of-name" style="font-size:12px;margin-top:3px">${escHtml(i.name)}</div></div>`).join('')}</div>`:``}
+  const inList=new Map(clPackItems(c,p).map(e=>[e.id,e])),cats=['All'].concat(CLOSET_CATS.filter(cat=>c.items.some(i=>i.cat===cat))),
+    list=c.items.filter(i=>pkPc==='All'||i.cat===pkPc);
+  openModal(`<div class="modal-head"><div class="modal-title">Add pieces</div><button class="modal-close" onclick="closeModal()">×</button></div>
+    ${c.items.length?`<div class="tag-row" style="margin-bottom:8px">${cats.map(k=>`<button class="tag-pill${pkPc===k?' active':''}" onclick="pkPc='${k}';clPackPieceModal('${pid}')">${k}</button>`).join('')}</div>
+    <div class="of-grid sm">${list.map(i=>`<div class="of-pick${inList.has(i.id)?' on':''}" onclick="clPackTogglePiece('${pid}','${i.id}',this)"><div class="mini-board" style="aspect-ratio:1"><img src="${i.thumb}" alt="" style="left:6%;top:6%;width:88%"/></div><div class="of-name" style="font-size:12px;margin-top:3px">${escHtml(i.name)}</div></div>`).join('')}</div>`:`<p class="cl-hint">No pieces yet.</p>`}
     <div class="modal-row" style="margin-top:16px"><button class="btn-solid sm" onclick="closeModal()">Done</button></div>`);
 }
-function clPackAddPiece(pid,id){clPackMutate(pid,p=>{p.extraItemIds=p.extraItemIds||[];if(p.extraItemIds.indexOf(id)<0)p.extraItemIds.push(id);},clPackPieceModal);}
+function clPackTogglePiece(pid,id,el){
+  const c0=closetData(),p0=c0.packing.find(x=>x.id===pid);if(!p0)return;
+  const e=clPackItems(c0,p0).find(x=>x.id===id);
+  if(e&&e.n&&!e.extra){clToast('Already in an outfit on this list');return;}
+  clPackMutate(pid,p=>{p.extraItemIds=p.extraItemIds||[];const i=p.extraItemIds.indexOf(id);if(i>=0)p.extraItemIds.splice(i,1);else p.extraItemIds.push(id);});
+  if(el)el.classList.toggle('on');
+}
 
