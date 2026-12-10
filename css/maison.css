@@ -964,3 +964,9 @@ body.has-player #main-content{padding-bottom:80px}
 .pl-mini{font-size:11px;line-height:1.2;background:var(--bone);border-radius:3px;padding:2px 3px;margin-bottom:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl-more{font-size:11px;color:var(--muted)}
 .pl-pick{max-height:34vh;overflow-y:auto}
+/* packing staples */
+.st-qty{display:inline-flex;align-items:center;gap:8px;margin-right:6px}
+.st-qty button{width:28px;height:28px;border-radius:50%;border:1px solid var(--line);background:none;color:var(--ink);font-size:16px;line-height:1;padding:0;cursor:pointer}
+.st-qty b{min-width:20px;text-align:center;font-weight:600;font-size:15px}
+.st-sug{display:inline-flex;align-items:center}
+.st-x{background:none;border:none;color:var(--muted);font-size:18px;line-height:1;padding:0 6px;cursor:pointer}

@@ -1,0 +1,179 @@
+// MAISON · staples.js — plain script, shares globals with the other files in js/ (load order is set in index.html).
+// Packing staples: things a person takes on every trip. Each person has their own list. A staple is "qty every N days" (socks: 1 every 2 days)
+// or "qty each trip" (passport), optionally plus spares, so a new packing list can work out amounts from the number of days.
+// The app learns which extra items a person keeps adding to their lists and offers them as staples. Data key `staples`:
+// {people:[{id,name,items:[{id,name,qty,every,spare}]}], seen:{personId:{normalisedName:{name,lists:[listId]}}}, dismissed:{personId:[normalisedName]}}
+// A packing list keeps its own copy of the amounts: p.days, p.peopleIds, p.staples=[{id,sid,pid,name,qty,manual,done,perDay}].
+let stPerson=null;
+function stData(){
+  const d=userData('staples',null)||{};
+  d.people=d.people||[];d.seen=d.seen||{};d.dismissed=d.dismissed||{};
+  if(!d.people.length)d.people.push({id:'me',name:'Me',items:[]});
+  d.people.forEach(p=>{p.items=p.items||[];});
+  return d;
+}
+function stSave(d){return saveData('staples',d);}
+function stAmount(s,days){
+  const q=Math.max(0,+s.qty||0),ev=+s.every||0,sp=Math.max(0,+s.spare||0);
+  if(ev>0){if(!(days>0))return 0;return Math.ceil(days/ev)*q+sp;}
+  return q;
+}
+function stRule(s){
+  const q=+s.qty||1,ev=+s.every||0;
+  return(ev>0?`${q} every ${ev===1?'day':ev+' days'}`:`${q} each trip`)+(+s.spare?` + ${+s.spare} spare`:'');
+}
+const ST_PRESETS=[['Underwear',1,1,1],['Socks',1,2,0],['T-shirts',1,2,0],['Pyjamas',1,0,0],['Toothbrush',1,0,0],['Phone charger',1,0,0],['Passport',1,0,0]];
+const stNorm=t=>String(t).toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+
+// ── the Staples page (Closet → Packing → Staples) ──
+function stPageHTML(){
+  const d=stData();
+  if(!stPerson||!d.people.find(p=>p.id===stPerson))stPerson=d.people[0].id;
+  const per=d.people.find(p=>p.id===stPerson);
+  const tabs=d.people.map(p=>`<button class="room-tab${p.id===per.id?' active':''}" onclick="stPerson='${p.id}';showSection('closet')">${escHtml(p.name)}</button>`).join('')+`<button class="room-tab" onclick="stPersonModal()">+ Person</button>`;
+  const rows=per.items.map(s=>`<div class="pk-row" style="cursor:pointer" onclick="stItemModal('${per.id}','${s.id}')"><div style="flex:1;min-width:0"><div class="of-name">${escHtml(s.name)}</div><div class="of-meta">${escHtml(stRule(s))}</div></div><span class="area-chev">›</span></div>`).join('');
+  const sug=stSuggestions(per.id);
+  const seenNames=new Set(per.items.map(s=>stNorm(s.name)));
+  return`<div class="flex-between mb14"><div class="section-title" style="font-size:24px">Staples</div>${per.id!=='me'||d.people.length>1?`<button class="btn-ghost" onclick="stPersonModal('${per.id}')">Edit ${escHtml(per.name)}</button>`:`<button class="btn-ghost" onclick="stPersonModal('me')">Rename</button>`}</div>
+    <div class="room-tabs-row">${tabs}</div>
+    ${rows||''}
+    <div style="margin:14px 0 6px"><button class="btn-solid sm" onclick="stItemModal('${per.id}')">+ Add staple</button></div>
+    ${sug.length?`<div class="st-h" style="margin-top:22px"><span>You often pack</span></div><div class="tag-row">${sug.map(e=>`<span class="st-sug"><button class="tag-pill" onclick="stAcceptSuggestion('${per.id}','${escHtml(e.key)}')">+ ${escHtml(e.name)} <span style="color:var(--muted)">${e.lists.length} trips</span></button><button class="st-x" aria-label="Not a staple" onclick="stDismiss('${per.id}','${escHtml(e.key)}')">×</button></span>`).join('')}</div>`:''}
+    ${!per.items.length?`<div class="st-h" style="margin-top:22px"><span>Start with</span></div><div class="tag-row">${ST_PRESETS.filter(p=>!seenNames.has(stNorm(p[0]))).map((p,i)=>`<button class="tag-pill" onclick="stAddPreset('${per.id}',${ST_PRESETS.indexOf(p)})">+ ${escHtml(p[0])}</button>`).join('')}</div>`:''}`;
+}
+function stAddPreset(pid,i){
+  const d=stData(),per=d.people.find(p=>p.id===pid),p=ST_PRESETS[i];if(!per||!p)return;
+  per.items.push({id:uid(),name:p[0],qty:p[1],every:p[2],spare:p[3]});stSave(d);showSection('closet');
+}
+function stItemModal(pid,sid){
+  const d=stData(),per=d.people.find(p=>p.id===pid);if(!per)return;
+  const s=sid?per.items.find(x=>x.id===sid):null,v=s||{name:'',qty:1,every:0,spare:0},scaled=(+v.every||0)>0;
+  openModal(`<div class="modal-head"><div class="modal-title">${s?'Edit staple':'New staple'}</div><button class="modal-close" onclick="closeModal()">×</button></div>
+    <label class="field-label">Name</label><input id="st-name" class="field-input" placeholder="e.g. Socks, Passport" value="${escHtml(v.name)}" autocomplete="off"/>
+    <label class="field-label">How many</label><input id="st-qty" class="field-input" type="number" min="1" style="max-width:100px" value="${+v.qty||1}" oninput="stPreview()"/>
+    <label class="field-label">How it scales</label>
+    <select id="st-scale" class="field-input" onchange="document.getElementById('st-days').style.display=this.value==='days'?'':'none';stPreview()"><option value="trip"${scaled?'':' selected'}>Same every trip</option><option value="days"${scaled?' selected':''}>Depends on days away</option></select>
+    <div id="st-days" style="display:${scaled?'':'none'}"><label class="field-label">Every how many days</label><input id="st-every" class="field-input" type="number" min="1" style="max-width:100px" value="${scaled?+v.every:2}" oninput="stPreview()"/>
+    <label class="field-label">Plus spare</label><input id="st-spare" class="field-input" type="number" min="0" style="max-width:100px" value="${+v.spare||0}" oninput="stPreview()"/></div>
+    <div id="st-prev" class="of-meta" style="margin-bottom:14px"></div>
+    <div class="modal-row"><button class="btn-solid sm" onclick="stItemSave('${pid}','${sid||''}')">Save</button>${s?`<button class="btn-ghost danger" onclick="stItemDelete('${pid}','${sid}')">Delete</button>`:''}<button class="btn-ghost" onclick="closeModal()">Cancel</button></div>`);
+  stPreview();
+}
+function stReadForm(){
+  const g=id=>{const e=document.getElementById(id);return e?e.value:'';};
+  const scaled=g('st-scale')==='days';
+  return{name:g('st-name').replace(/\s+/g,' ').trim().slice(0,60),qty:Math.max(1,parseInt(g('st-qty'),10)||1),every:scaled?Math.max(1,parseInt(g('st-every'),10)||1):0,spare:scaled?Math.max(0,parseInt(g('st-spare'),10)||0):0};
+}
+function stPreview(){
+  const e=document.getElementById('st-prev');if(!e)return;
+  const s=stReadForm();
+  e.textContent=s.every>0?[3,7,14].map(n=>`${n} days: ${stAmount(s,n)}`).join('  ·  '):'';
+}
+function stItemSave(pid,sid){
+  const f=stReadForm();if(!f.name){clToast('Give it a name');return;}
+  const d=stData(),per=d.people.find(p=>p.id===pid);if(!per)return;
+  if(sid){const s=per.items.find(x=>x.id===sid);if(s)Object.assign(s,f);}
+  else if(!per.items.some(x=>stNorm(x.name)===stNorm(f.name)))per.items.push(Object.assign({id:uid()},f));
+  stSave(d);closeModal();showSection('closet');
+}
+function stItemDelete(pid,sid){
+  const d=stData(),per=d.people.find(p=>p.id===pid);if(!per)return;
+  per.items=per.items.filter(x=>x.id!==sid);stSave(d);closeModal();showSection('closet');
+}
+function stPersonModal(pid){
+  const d=stData(),per=pid?d.people.find(p=>p.id===pid):null;
+  openModal(`<div class="modal-head"><div class="modal-title">${per?'Edit person':'Add person'}</div><button class="modal-close" onclick="closeModal()">×</button></div>
+    <label class="field-label">Name</label><input id="st-pname" class="field-input" placeholder="e.g. Sam" value="${per?escHtml(per.name):''}" autocomplete="off"/>
+    <div class="modal-row"><button class="btn-solid sm" onclick="stPersonSave('${pid||''}')">Save</button>${per&&d.people.length>1?`<button class="btn-ghost danger" onclick="stPersonDelete('${pid}')">Delete</button>`:''}<button class="btn-ghost" onclick="closeModal()">Cancel</button></div>`);
+  setTimeout(()=>{const e=document.getElementById('st-pname');if(e)e.focus();},50);
+}
+function stPersonSave(pid){
+  const name=document.getElementById('st-pname').value.replace(/\s+/g,' ').trim().slice(0,30);if(!name)return;
+  const d=stData();
+  if(pid){const p=d.people.find(x=>x.id===pid);if(p)p.name=name;}
+  else{const id=uid();d.people.push({id,name,items:[]});stPerson=id;}
+  stSave(d);closeModal();showSection('closet');
+}
+function stPersonDelete(pid){
+  const d=stData(),p=d.people.find(x=>x.id===pid);if(!p||d.people.length<2||!confirm(`Delete ${p.name} and their staples?`))return;
+  d.people=d.people.filter(x=>x.id!==pid);delete d.seen[pid];delete d.dismissed[pid];stPerson=d.people[0].id;stSave(d);closeModal();showSection('closet');
+}
+
+// ── learning: extra items a person keeps adding to their packing lists ──
+function stLearn(listId,text){
+  const norm=stNorm(text);if(!norm||norm.length>40)return;
+  const d=stData(),c=closetData(),p=c.packing.find(x=>x.id===listId);
+  const per=d.people.find(x=>x.id===((p&&p.peopleIds&&p.peopleIds[0])||''))||d.people[0];
+  if(per.items.some(s=>stNorm(s.name)===norm))return;
+  const b=d.seen[per.id]=d.seen[per.id]||{},e=b[norm]=b[norm]||{name:String(text).trim(),lists:[]};
+  if(e.lists.indexOf(listId)<0)e.lists.push(listId);
+  stSave(d);
+}
+function stSuggestions(pid){
+  const d=stData(),b=d.seen[pid]||{},gone=new Set(d.dismissed[pid]||[]),per=d.people.find(p=>p.id===pid),have=new Set((per?per.items:[]).map(s=>stNorm(s.name)));
+  return Object.keys(b).filter(k=>b[k].lists.length>=2&&!gone.has(k)&&!have.has(k)).map(k=>Object.assign({key:k},b[k])).sort((a,b2)=>b2.lists.length-a.lists.length).slice(0,8);
+}
+function stAcceptSuggestion(pid,key){
+  const d=stData(),per=d.people.find(p=>p.id===pid),e=(d.seen[pid]||{})[key];if(!per||!e)return;
+  per.items.push({id:uid(),name:e.name,qty:1,every:0,spare:0});delete d.seen[pid][key];stSave(d);showSection('closet');
+}
+function stDismiss(pid,key){const d=stData();(d.dismissed[pid]=d.dismissed[pid]||[]).push(key);stSave(d);showSection('closet');}
+// "Staple" button on a one-off item in a packing list
+function stSaveCustom(listId,cid){
+  const c=closetData(),p=c.packing.find(x=>x.id===listId),x=p&&(p.custom||[]).find(y=>y.id===cid);if(!x)return;
+  const d=stData(),per=d.people.find(q=>q.id===((p.peopleIds&&p.peopleIds[0])||''))||d.people[0];
+  if(!per.items.some(s=>stNorm(s.name)===stNorm(x.text)))per.items.push({id:uid(),name:x.text,qty:1,every:0,spare:0});
+  stSave(d);clToast(`Added to ${per.name}'s staples`);showSection('closet');
+}
+
+// ── inside a packing list ──
+// Adds each chosen person's staples that are not already on the list, with amounts worked out from the days away.
+function stGenerate(p,personIds){
+  const d=stData();p.staples=p.staples||[];
+  personIds.forEach(pid=>{
+    const per=d.people.find(x=>x.id===pid);if(!per)return;
+    per.items.forEach(s=>{
+      if(p.staples.some(x=>x.sid===s.id&&x.pid===pid))return;
+      const qty=stAmount(s,p.days||0),perDay=(+s.every||0)>0;
+      if(perDay&&qty<=0)return;   // needs the number of days first
+      p.staples.push({id:uid(),sid:s.id,pid,name:s.name,qty,manual:false,done:false,perDay});
+    });
+  });
+}
+function stPackSectionHTML(p){
+  const d=stData(),days=p.days||0,ppl=p.peopleIds&&p.peopleIds.length?p.peopleIds:[d.people[0].id],list=p.staples||[];
+  const hasAny=d.people.some(x=>x.items.length);
+  const daysRow=`<div class="st-h"><span>Days away</span><span class="serving-adjust" style="margin:0"><button class="serving-btn" onclick="stSetDays('${p.id}',${Math.max(0,days-1)})">−</button><span class="serving-count">${days?days+' day'+(days!==1?'s':''):'Not set'}</span><button class="serving-btn" onclick="stSetDays('${p.id}',${days+1})">+</button></span></div>`;
+  const who=d.people.length>1?`<div class="tag-row">${d.people.map(x=>`<button class="tag-pill${ppl.indexOf(x.id)>=0?' active':''}" onclick="stToggleTraveller('${p.id}','${x.id}')">${escHtml(x.name)}</button>`).join('')}</div>`:'';
+  const row=x=>`<label class="pk-row"><input type="checkbox" ${x.done?'checked':''} onchange="stTick('${p.id}','${x.id}',this.checked)"/><div style="flex:1;min-width:0;font-size:15px">${escHtml(x.name)}</div><span class="st-qty"><button type="button" onclick="event.preventDefault();stQty('${p.id}','${x.id}',-1)">−</button><b>${x.qty}</b><button type="button" onclick="event.preventDefault();stQty('${p.id}','${x.id}',1)">+</button></span><button type="button" class="btn-ghost danger" style="padding:3px 9px" onclick="event.preventDefault();stRemove('${p.id}','${x.id}')">×</button></label>`;
+  const byP=d.people.filter(x=>list.some(y=>y.pid===x.id));
+  const rows=byP.map(x=>(d.people.length>1?`<div class="of-meta" style="margin:10px 0 2px">${escHtml(x.name)}</div>`:'')+list.filter(y=>y.pid===x.id).map(row).join('')).join('');
+  const missing=hasAny&&d.people.filter(x=>ppl.indexOf(x.id)>=0).some(x=>x.items.some(s=>!list.some(y=>y.sid===s.id&&y.pid===x.id)&&!((+s.every||0)>0&&!days)));
+  return`${daysRow}${who}
+    <div class="st-h"><span>Staples</span><span class="flex-center" style="gap:6px">${missing?`<button class="btn-ghost" style="padding:4px 10px" onclick="stAddMissing('${p.id}')">Add mine</button>`:''}<button class="btn-ghost" style="padding:4px 10px" onclick="clOpenPack('staples')">Edit staples</button></span></div>
+    ${rows||(hasAny?`<p class="cl-hint">${days?'Nothing yet.':'Set the days away to work out amounts.'}</p>`:`<p class="cl-hint">No staples yet.</p>`)}`;
+}
+function stMutate(pid,fn){const c=closetData(),p=c.packing.find(x=>x.id===pid);if(!p)return;fn(p);saveCloset(c);const y=window.scrollY;showSection('closet');window.scrollTo(0,y);}
+function stSetDays(pid,n){
+  stMutate(pid,p=>{
+    p.days=Math.max(0,Math.min(365,n));const d=stData();
+    p.staples=(p.staples||[]).map(x=>{
+      if(x.manual||!x.perDay)return x;
+      const per=d.people.find(q=>q.id===x.pid),s=per&&per.items.find(q=>q.id===x.sid);
+      return s?Object.assign(x,{qty:stAmount(s,p.days)}):x;
+    }).filter(x=>x.manual||!x.perDay||x.qty>0);
+    stGenerate(p,p.peopleIds&&p.peopleIds.length?p.peopleIds:[d.people[0].id]);
+  });
+}
+function stAddMissing(pid){stMutate(pid,p=>{const d=stData();stGenerate(p,p.peopleIds&&p.peopleIds.length?p.peopleIds:[d.people[0].id]);});}
+function stToggleTraveller(pid,who){
+  stMutate(pid,p=>{
+    const d=stData();p.peopleIds=(p.peopleIds&&p.peopleIds.length?p.peopleIds:[d.people[0].id]).slice();
+    const i=p.peopleIds.indexOf(who);
+    if(i>=0){if(p.peopleIds.length<2)return;p.peopleIds.splice(i,1);p.staples=(p.staples||[]).filter(x=>x.pid!==who);}
+    else{p.peopleIds.push(who);stGenerate(p,[who]);}
+  });
+}
+function stTick(pid,id,on){stMutate(pid,p=>{const x=(p.staples||[]).find(y=>y.id===id);if(x)x.done=on;});}
+function stQty(pid,id,delta){stMutate(pid,p=>{const x=(p.staples||[]).find(y=>y.id===id);if(x){x.qty=Math.max(0,x.qty+delta);x.manual=true;}});}
+function stRemove(pid,id){stMutate(pid,p=>{p.staples=(p.staples||[]).filter(y=>y.id!==id);});}
