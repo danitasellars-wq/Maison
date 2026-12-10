@@ -755,6 +755,9 @@ function clNewPackModal(){
     <label class="field-label">Type</label><select id="pk-type" class="field-input" onchange="document.getElementById('pk-trip').style.display=this.value==='trip'?'':'none'"><option value="trip">Trip</option><option value="capsule">Seasonal capsule</option></select>
     <div id="pk-trip"><label class="field-label">Days away</label><input id="pk-days" class="field-input" type="number" min="1" max="365" style="max-width:110px" placeholder="e.g. 7"/>
     ${d.people.length>1?`<label class="field-label">Who is going</label><div id="pk-who" class="tag-row">${d.people.map((x,i)=>`<button type="button" class="tag-pill${i===0?' active':''}" data-pid="${x.id}" onclick="this.classList.toggle('active')">${escHtml(x.name)}</button>`).join('')}</div>`:''}
+    <datalist id="occ-names">${(d.occasions||[]).map(n=>`<option value="${escHtml(n)}">`).join('')}</datalist>
+    <label class="field-label">Occasions</label><div id="pk-occs"></div>
+    <div style="margin-bottom:16px"><button type="button" class="btn-ghost" onclick="stModalAddOcc()">+ Occasion</button></div>
     ${hasStaples?`<label style="display:flex;gap:10px;align-items:center;margin:4px 0 18px;font-size:15px"><input type="checkbox" id="pk-staples" checked/> Add my staples</label>`:''}</div>
     <div class="modal-row"><button class="btn-solid sm" onclick="clSavePack()">Create</button><button class="btn-ghost" onclick="closeModal()">Cancel</button></div>`);
 }
@@ -764,7 +767,7 @@ function clSavePack(){
   const days=Math.max(0,Math.min(365,parseInt(dEl&&dEl.value,10)||0)),d=stData();
   let ppl=[].slice.call(document.querySelectorAll('#pk-who .tag-pill.active')).map(b=>b.dataset.pid);if(!ppl.length)ppl=[d.people[0].id];
   const c=closetData(),p={id:uid(),name,type,outfitIds:[],extraItemIds:[],custom:[],checked:{},date:Date.now()};
-  if(type==='trip'){p.days=days;p.peopleIds=ppl;p.staples=[];const on=document.getElementById('pk-staples');if(on&&on.checked)stGenerate(p,ppl);}
+  if(type==='trip'){p.days=days;p.peopleIds=ppl;p.staples=[];p.occasions=[].slice.call(document.querySelectorAll('#pk-occs .rf-row')).map(r=>({id:uid(),name:r.querySelector('.pk-on').value.replace(/\s+/g,' ').trim().slice(0,30),count:Math.max(1,Math.min(99,parseInt(r.querySelector('.pk-oc').value,10)||1))})).filter(o=>o.name);if(p.occasions.length){const sd=stData();p.occasions.forEach(o=>stRememberOcc(sd,o.name));stSave(sd);}const on=document.getElementById('pk-staples');if(on&&on.checked)stGenerate(p,ppl);}
   c.packing.push(p);saveCloset(c);closetPackId=p.id;closeModal();showSection('closet');
 }
 function clOpenPack(id){closetPackId=id;showSection('closet');}

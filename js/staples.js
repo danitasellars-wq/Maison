@@ -13,14 +13,20 @@ function stData(){
   return d;
 }
 function stSave(d){return saveData('staples',d);}
-function stAmount(s,days){
+function stAmount(s,days,occ){
   const q=Math.max(0,+s.qty||0),ev=+s.every||0,sp=Math.max(0,+s.spare||0);
-  if(ev>0){if(!(days>0))return 0;return Math.ceil(days/ev)*q+sp;}
-  return q;
+  let n=0;
+  if(!s.only){if(ev>0)n=days>0?Math.ceil(days/ev)*q+sp:0;else n=q;}
+  (s.occ||[]).forEach(r=>{n+=((occ&&occ[stNorm(r.name)])||0)*Math.max(0,+r.qty||0);});
+  return n;
 }
+// does the amount depend on the days or on occasions (so it is worked out per list)?
+function stDepends(s){return!!(s.only||(+s.every||0)>0||(s.occ||[]).length);}
 function stRule(s){
-  const q=+s.qty||1,ev=+s.every||0;
-  return(ev>0?`${q} every ${ev===1?'day':ev+' days'}`:`${q} each trip`)+(+s.spare?` + ${+s.spare} spare`:'');
+  const q=+s.qty||1,ev=+s.every||0,parts=[];
+  if(!s.only)parts.push(ev>0?`${q} every ${ev===1?'day':ev+' days'}`+(+s.spare?` + ${+s.spare} spare`:''):`${q} each trip`);
+  (s.occ||[]).forEach(r=>parts.push(`${+r.qty||1} per ${r.name}`));
+  return parts.join(' + ')||`${q} each trip`;
 }
 const ST_PRESETS=[['Underwear',1,1,1],['Socks',1,2,0],['T-shirts',1,2,0],['Pyjamas',1,0,0],['Toothbrush',1,0,0],['Phone charger',1,0,0],['Passport',1,0,0]];
 const stNorm=t=>String(t).toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
@@ -47,33 +53,50 @@ function stAddPreset(pid,i){
 }
 function stItemModal(pid,sid){
   const d=stData(),per=d.people.find(p=>p.id===pid);if(!per)return;
-  const s=sid?per.items.find(x=>x.id===sid):null,v=s||{name:'',qty:1,every:0,spare:0},scaled=(+v.every||0)>0;
+  const s=sid?per.items.find(x=>x.id===sid):null,v=s||{name:'',qty:1,every:0,spare:0,occ:[]},mode=v.only?'only':((+v.every||0)>0?'days':'trip');
   openModal(`<div class="modal-head"><div class="modal-title">${s?'Edit staple':'New staple'}</div><button class="modal-close" onclick="closeModal()">×</button></div>
+    <datalist id="occ-names">${(d.occasions||[]).map(n=>`<option value="${escHtml(n)}">`).join('')}</datalist>
     <label class="field-label">Name</label><input id="st-name" class="field-input" placeholder="e.g. Socks, Passport" value="${escHtml(v.name)}" autocomplete="off"/>
-    <label class="field-label">How many</label><input id="st-qty" class="field-input" type="number" min="1" style="max-width:100px" value="${+v.qty||1}" oninput="stPreview()"/>
     <label class="field-label">How it scales</label>
-    <select id="st-scale" class="field-input" onchange="document.getElementById('st-days').style.display=this.value==='days'?'':'none';stPreview()"><option value="trip"${scaled?'':' selected'}>Same every trip</option><option value="days"${scaled?' selected':''}>Depends on days away</option></select>
-    <div id="st-days" style="display:${scaled?'':'none'}"><label class="field-label">Every how many days</label><input id="st-every" class="field-input" type="number" min="1" style="max-width:100px" value="${scaled?+v.every:2}" oninput="stPreview()"/>
+    <select id="st-scale" class="field-input" onchange="stScaleChange()"><option value="trip"${mode==='trip'?' selected':''}>Same every trip</option><option value="days"${mode==='days'?' selected':''}>Depends on days away</option><option value="only"${mode==='only'?' selected':''}>Only for occasions</option></select>
+    <div id="st-base" style="display:${mode==='only'?'none':''}"><label class="field-label">How many</label><input id="st-qty" class="field-input" type="number" min="1" style="max-width:100px" value="${+v.qty||1}" oninput="stPreview()"/></div>
+    <div id="st-days" style="display:${mode==='days'?'':'none'}"><label class="field-label">Every how many days</label><input id="st-every" class="field-input" type="number" min="1" style="max-width:100px" value="${mode==='days'?+v.every:2}" oninput="stPreview()"/>
     <label class="field-label">Plus spare</label><input id="st-spare" class="field-input" type="number" min="0" style="max-width:100px" value="${+v.spare||0}" oninput="stPreview()"/></div>
+    <label class="field-label">Per occasion</label>
+    <div id="st-occs">${(v.occ||[]).map(r=>stOccRuleRow(r.qty,r.name)).join('')}</div>
+    <div style="margin-bottom:16px"><button type="button" class="btn-ghost" onclick="stAddOccRule()">+ Occasion</button></div>
     <div id="st-prev" class="of-meta" style="margin-bottom:14px"></div>
     <div class="modal-row"><button class="btn-solid sm" onclick="stItemSave('${pid}','${sid||''}')">Save</button>${s?`<button class="btn-ghost danger" onclick="stItemDelete('${pid}','${sid}')">Delete</button>`:''}<button class="btn-ghost" onclick="closeModal()">Cancel</button></div>`);
   stPreview();
 }
+function stOccRuleRow(qty,name){
+  return`<div class="rf-row" style="align-items:center;margin-bottom:8px"><input class="field-input st-oq" type="number" min="1" value="${+qty||1}" style="margin:0;width:70px" oninput="stPreview()"/><span style="font-size:14px">per</span><input class="field-input st-on" list="occ-names" placeholder="e.g. Walk" value="${escHtml(name||'')}" style="margin:0;flex:1;min-width:0" autocomplete="off"/><button type="button" class="st-x" aria-label="Remove" onclick="this.parentNode.remove();stPreview()">×</button></div>`;
+}
+function stAddOccRule(){const w=document.getElementById('st-occs');if(!w)return;w.insertAdjacentHTML('beforeend',stOccRuleRow(1,''));const i=w.querySelectorAll('.st-on');if(i.length)i[i.length-1].focus();}
+function stScaleChange(){
+  const m=document.getElementById('st-scale').value;
+  document.getElementById('st-base').style.display=m==='only'?'none':'';
+  document.getElementById('st-days').style.display=m==='days'?'':'none';
+  stPreview();
+}
 function stReadForm(){
   const g=id=>{const e=document.getElementById(id);return e?e.value:'';};
-  const scaled=g('st-scale')==='days';
-  return{name:g('st-name').replace(/\s+/g,' ').trim().slice(0,60),qty:Math.max(1,parseInt(g('st-qty'),10)||1),every:scaled?Math.max(1,parseInt(g('st-every'),10)||1):0,spare:scaled?Math.max(0,parseInt(g('st-spare'),10)||0):0};
+  const m=g('st-scale'),days=m==='days',only=m==='only';
+  const occ=[].slice.call(document.querySelectorAll('#st-occs .rf-row')).map(r=>({qty:Math.max(1,parseInt(r.querySelector('.st-oq').value,10)||1),name:r.querySelector('.st-on').value.replace(/\s+/g,' ').trim().slice(0,30)})).filter(r=>r.name).slice(0,10);
+  return{name:g('st-name').replace(/\s+/g,' ').trim().slice(0,60),qty:only?1:Math.max(1,parseInt(g('st-qty'),10)||1),every:days?Math.max(1,parseInt(g('st-every'),10)||1):0,spare:days?Math.max(0,parseInt(g('st-spare'),10)||0):0,only,occ};
 }
 function stPreview(){
   const e=document.getElementById('st-prev');if(!e)return;
   const s=stReadForm();
-  e.textContent=s.every>0?[3,7,14].map(n=>`${n} days: ${stAmount(s,n)}`).join('  ·  '):'';
+  e.textContent=!s.only&&s.every>0?[3,7,14].map(n=>`${n} days: ${stAmount(Object.assign({},s,{occ:[]}),n)}`).join('  ·  '):'';
 }
 function stItemSave(pid,sid){
   const f=stReadForm();if(!f.name){clToast('Give it a name');return;}
+  if(f.only&&!f.occ.length){clToast('Add an occasion');return;}
   const d=stData(),per=d.people.find(p=>p.id===pid);if(!per)return;
   if(sid){const s=per.items.find(x=>x.id===sid);if(s)Object.assign(s,f);}
   else if(!per.items.some(x=>stNorm(x.name)===stNorm(f.name)))per.items.push(Object.assign({id:uid()},f));
+  f.occ.forEach(r=>stRememberOcc(d,r.name));
   stSave(d);closeModal();showSection('closet');
 }
 function stItemDelete(pid,sid){
@@ -129,14 +152,14 @@ function stSaveCustom(listId,cid){
 // ── inside a packing list ──
 // Adds each chosen person's staples that are not already on the list, with amounts worked out from the days away.
 function stGenerate(p,personIds){
-  const d=stData();p.staples=p.staples||[];
+  const d=stData(),occ=stOccMap(p);p.staples=p.staples||[];
   personIds.forEach(pid=>{
     const per=d.people.find(x=>x.id===pid);if(!per)return;
     per.items.forEach(s=>{
       if(p.staples.some(x=>x.sid===s.id&&x.pid===pid))return;
-      const qty=stAmount(s,p.days||0),perDay=(+s.every||0)>0;
-      if(perDay&&qty<=0)return;   // needs the number of days first
-      p.staples.push({id:uid(),sid:s.id,pid,name:s.name,qty,manual:false,done:false,perDay});
+      const qty=stAmount(s,p.days||0,occ),dep=stDepends(s);
+      if(dep&&qty<=0)return;   // needs the days or an occasion first
+      p.staples.push({id:uid(),sid:s.id,pid,name:s.name,qty,manual:false,done:false,perDay:dep});
     });
   });
 }
@@ -149,21 +172,48 @@ function stPackSectionHTML(p){
   const byP=d.people.filter(x=>list.some(y=>y.pid===x.id));
   const rows=byP.map(x=>(d.people.length>1?`<div class="of-meta" style="margin:10px 0 2px">${escHtml(x.name)}</div>`:'')+list.filter(y=>y.pid===x.id).map(row).join('')).join('');
   const missing=hasAny&&d.people.filter(x=>ppl.indexOf(x.id)>=0).some(x=>x.items.some(s=>!list.some(y=>y.sid===s.id&&y.pid===x.id)&&!((+s.every||0)>0&&!days)));
-  return`${daysRow}${who}
+  return`${daysRow}${who}${stOccSectionHTML(p)}
     <div class="st-h"><span>Staples</span><span class="flex-center" style="gap:6px">${missing?`<button class="btn-ghost" style="padding:4px 10px" onclick="stAddMissing('${p.id}')">Add mine</button>`:''}<button class="btn-ghost" style="padding:4px 10px" onclick="clOpenPack('staples')">Edit staples</button></span></div>
     ${rows||(hasAny?`<p class="cl-hint">${days?'Nothing yet.':'Set the days away to work out amounts.'}</p>`:`<p class="cl-hint">No staples yet.</p>`)}`;
 }
 function stMutate(pid,fn){const c=closetData(),p=c.packing.find(x=>x.id===pid);if(!p)return;fn(p);saveCloset(c);const y=window.scrollY;showSection('closet');window.scrollTo(0,y);}
-function stSetDays(pid,n){
-  stMutate(pid,p=>{
-    p.days=Math.max(0,Math.min(365,n));const d=stData();
-    p.staples=(p.staples||[]).map(x=>{
-      if(x.manual||!x.perDay)return x;
-      const per=d.people.find(q=>q.id===x.pid),s=per&&per.items.find(q=>q.id===x.sid);
-      return s?Object.assign(x,{qty:stAmount(s,p.days)}):x;
-    }).filter(x=>x.manual||!x.perDay||x.qty>0);
-    stGenerate(p,p.peopleIds&&p.peopleIds.length?p.peopleIds:[d.people[0].id]);
-  });
+function stSetDays(pid,n){stMutate(pid,p=>{p.days=Math.max(0,Math.min(365,n));stRecalc(p);});}
+// Work out every untouched, days- or occasion-based amount again, and add anything that has become needed.
+function stRecalc(p){
+  const d=stData(),occ=stOccMap(p);
+  p.staples=(p.staples||[]).map(x=>{
+    if(x.manual||!x.perDay)return x;
+    const per=d.people.find(q=>q.id===x.pid),s=per&&per.items.find(q=>q.id===x.sid);
+    return s?Object.assign(x,{qty:stAmount(s,p.days||0,occ),perDay:stDepends(s)}):x;
+  }).filter(x=>x.manual||!x.perDay||x.qty>0);
+  stGenerate(p,p.peopleIds&&p.peopleIds.length?p.peopleIds:[d.people[0].id]);
+}
+function stOccMap(p){const m={};(p.occasions||[]).forEach(o=>{m[stNorm(o.name)]=(m[stNorm(o.name)]||0)+(+o.count||0);});return m;}
+function stRememberOcc(d,name){d.occasions=d.occasions||[];if(!d.occasions.some(n=>stNorm(n)===stNorm(name)))d.occasions.push(name);}
+// ── occasions on a packing list (e.g. 3 walks, 1 wedding) ──
+function stOccSectionHTML(p){
+  const occ=p.occasions||[];
+  return`<div class="st-h"><span>Occasions</span><button class="btn-ghost" style="padding:4px 10px" onclick="stOccModal('${p.id}')">+ Add</button></div>
+    ${occ.map(o=>`<div class="pk-row"><div style="flex:1;min-width:0;font-size:15px">${escHtml(o.name)}</div><span class="st-qty"><button type="button" onclick="stOccCount('${p.id}','${o.id}',-1)">−</button><b>${o.count}</b><button type="button" onclick="stOccCount('${p.id}','${o.id}',1)">+</button></span></div>`).join('')}`;
+}
+function stOccModal(pid){
+  const d=stData();
+  openModal(`<div class="modal-head"><div class="modal-title">Add occasion</div><button class="modal-close" onclick="closeModal()">×</button></div>
+    <datalist id="occ-names">${(d.occasions||[]).map(n=>`<option value="${escHtml(n)}">`).join('')}</datalist>
+    <label class="field-label">Occasion</label><input id="oc-name" class="field-input" list="occ-names" placeholder="e.g. Walk, Wedding, Gym" autocomplete="off"/>
+    <label class="field-label">How many</label><input id="oc-count" class="field-input" type="number" min="1" style="max-width:100px" value="1"/>
+    <div class="modal-row"><button class="btn-solid sm" onclick="stOccSave('${pid}')">Add</button><button class="btn-ghost" onclick="closeModal()">Cancel</button></div>`);
+  setTimeout(()=>{const e=document.getElementById('oc-name');if(e)e.focus();},50);
+}
+function stOccSave(pid){
+  const name=document.getElementById('oc-name').value.replace(/\s+/g,' ').trim().slice(0,30),count=Math.max(1,Math.min(99,parseInt(document.getElementById('oc-count').value,10)||1));
+  if(!name)return;
+  const d=stData();stRememberOcc(d,name);stSave(d);
+  closeModal();
+  stMutate(pid,p=>{p.occasions=p.occasions||[];const o=p.occasions.find(x=>stNorm(x.name)===stNorm(name));if(o)o.count=Math.min(99,o.count+count);else p.occasions.push({id:uid(),name,count});stRecalc(p);});
+}
+function stOccCount(pid,oid,delta){
+  stMutate(pid,p=>{const o=(p.occasions||[]).find(x=>x.id===oid);if(!o)return;o.count+=delta;if(o.count<=0)p.occasions=p.occasions.filter(x=>x!==o);stRecalc(p);});
 }
 function stAddMissing(pid){stMutate(pid,p=>{const d=stData();stGenerate(p,p.peopleIds&&p.peopleIds.length?p.peopleIds:[d.people[0].id]);});}
 function stToggleTraveller(pid,who){
@@ -177,3 +227,9 @@ function stToggleTraveller(pid,who){
 function stTick(pid,id,on){stMutate(pid,p=>{const x=(p.staples||[]).find(y=>y.id===id);if(x)x.done=on;});}
 function stQty(pid,id,delta){stMutate(pid,p=>{const x=(p.staples||[]).find(y=>y.id===id);if(x){x.qty=Math.max(0,x.qty+delta);x.manual=true;}});}
 function stRemove(pid,id){stMutate(pid,p=>{p.staples=(p.staples||[]).filter(y=>y.id!==id);});}
+
+function stModalAddOcc(){
+  const w=document.getElementById('pk-occs');if(!w)return;
+  w.insertAdjacentHTML('beforeend',`<div class="rf-row" style="align-items:center;margin-bottom:8px"><input class="field-input pk-on" list="occ-names" placeholder="e.g. Walk" style="margin:0;flex:1;min-width:0" autocomplete="off"/><input class="field-input pk-oc" type="number" min="1" value="1" style="margin:0;width:70px"/><button type="button" class="st-x" aria-label="Remove" onclick="this.parentNode.remove()">×</button></div>`);
+  const i=w.querySelectorAll('.pk-on');if(i.length)i[i.length-1].focus();
+}
