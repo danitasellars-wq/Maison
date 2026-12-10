@@ -397,7 +397,7 @@ function clDeleteItem(id){
 }
 
 // ── Section shell ──
-function clSetTab(t){clFinishEditor();closetPackId=null;closetTab=t;showSection('closet');window.scrollTo(0,0);}
+function clSetTab(t){clFinishEditor();pkArrange=false;closetPackId=null;closetTab=t;showSection('closet');window.scrollTo(0,0);}
 function renderCloset(main){
   const c=closetData();
   const editing=closetTab==='outfits'&&closetOutfitId&&outfitDraft,inPack=closetTab==='packing'&&closetPackId;
@@ -726,29 +726,75 @@ function clPackingHTML(c){
   if(!c.packing.length)return head+`<div class="empty">No packing lists yet.</div>`;
   return head+`<div class="of-grid">${c.packing.map(p=>{const pr=clPackProgress(c,p);return`<div class="of-card" style="cursor:pointer" onclick="clOpenPack('${p.id}')"><div class="of-body"><div class="of-tag">${p.type==='capsule'?'Capsule':'Trip'}</div><div class="of-name">${escHtml(p.name)}</div><div class="of-meta">${(p.outfitIds||[]).length} outfit${(p.outfitIds||[]).length!==1?'s':''} · ${pr.pieces} piece${pr.pieces!==1?'s':''}</div><div class="st-bar-track" style="margin:8px 0 4px"><div class="st-bar-fill green" style="width:${pr.tot?pr.done/pr.tot*100:0}%"></div></div><div class="of-meta">${pr.done} of ${pr.tot} packed</div></div></div>`;}).join('')}</div>`;
 }
+let pkArrange=false;
+// The three movable sections of a trip list. p.order remembers how they were arranged.
+function clPackOrder(p){const base=['staples','outfits','custom'],o=(p.order||[]).filter(x=>base.indexOf(x)>=0);base.forEach(x=>{if(o.indexOf(x)<0)o.push(x);});return o;}
+function clArrows(pid,kind,id,first,last){
+  return`<span class="pk-arrows"><button type="button" aria-label="Move up"${first?' disabled':''} onclick="event.preventDefault();event.stopPropagation();clPackMove('${pid}','${kind}','${id}',-1)">↑</button><button type="button" aria-label="Move down"${last?' disabled':''} onclick="event.preventDefault();event.stopPropagation();clPackMove('${pid}','${kind}','${id}',1)">↓</button></span>`;
+}
+// Rearrange mode: move a section, an outfit, an extra piece, a staple, a one-off item or an occasion up or down.
+function clPackMove(pid,kind,id,d){
+  if(kind==='stapleitem'){stMoveItem(pid,id,d);return;}
+  clPackMutate(pid,p=>{
+    const arr=kind==='section'?(p.order=clPackOrder(p)):kind==='outfit'?p.outfitIds:kind==='extra'?p.extraItemIds:kind==='custom'?p.custom:kind==='occ'?p.occasions:p.staples;
+    if(!arr)return;
+    const plain=kind==='section'||kind==='outfit'||kind==='extra';
+    const i=arr.findIndex(x=>(plain?x:x.id)===id);if(i<0)return;
+    let j=i+d;
+    if(kind==='staple')while(j>=0&&j<arr.length&&arr[j].pid!==arr[i].pid)j+=d;   // staples only swap with the same person's
+    if(j<0||j>=arr.length)return;
+    const tmp=arr[i];arr[i]=arr[j];arr[j]=tmp;
+  });
+}
+function clPackToggleOpen(pid,oid){clPackMutate(pid,p=>{p.openOutfits=p.openOutfits||[];const i=p.openOutfits.indexOf(oid);if(i>=0)p.openOutfits.splice(i,1);else p.openOutfits.push(oid);});}
+function clPackExpandAll(pid,on){clPackMutate(pid,p=>{p.openOutfits=on?(p.outfitIds||[]).slice():[];});}
+function clPackSetView(pid,v){clPackMutate(pid,p=>{p.view=v;});}
 function clPackDetailHTML(c){
   if(closetPackId==='staples')return stPageHTML();
   const p=c.packing.find(x=>x.id===closetPackId);if(!p){closetPackId=null;return clPackingHTML(c);}
+  const trip=p.type!=='capsule',A=pkArrange;
   const its=clPackItems(c,p),chk=p.checked||{},cu=p.custom||[],pr=clPackProgress(c,p);
   const outs=(p.outfitIds||[]).map(id=>c.outfits.find(o=>o.id===id)).filter(Boolean);
-  const itemRow=e=>`<label class="pk-row"><input type="checkbox" ${chk[e.id]?'checked':''} onchange="clPackCheck('${p.id}','${e.id}',this.checked)"/><img class="pk-thumb" src="${e.item.thumb}" alt=""/><div style="flex:1;min-width:0"><div class="of-name">${escHtml(e.item.name)}</div><div class="of-meta">${e.n?`In ${e.n} outfit${e.n!==1?'s':''}`:'Added on its own'}</div></div>${e.extra?`<button type="button" class="btn-ghost danger" style="padding:3px 9px" onclick="event.preventDefault();clPackRemoveExtra('${p.id}','${e.id}')">×</button>`:''}</label>`;
+  const view=p.view==='all'?'all':'outfit',open=new Set(p.openOutfits||[]);
+  const tick=id=>`<input type="checkbox" ${chk[id]?'checked':''} onchange="clPackCheck('${p.id}','${id}',this.checked)"/>`;
+  const rm=(fn,id)=>`<button type="button" class="btn-ghost danger" style="padding:3px 9px" onclick="event.preventDefault();event.stopPropagation();${fn}('${p.id}','${id}')">×</button>`;
+  const pieceRow=(it,meta,extra)=>`<label class="pk-row">${tick(it.id)}<img class="pk-thumb" src="${it.thumb}" alt=""/><div style="flex:1;min-width:0"><div class="of-name">${escHtml(it.name)}</div>${meta?`<div class="of-meta">${meta}</div>`:''}</div>${extra||''}</label>`;
+  // by outfit: each outfit is a dropdown that opens to list its pieces
+  const outRow=(o,i)=>{
+    const ids=clOutfitItemIds(c,o),done=ids.filter(id=>chk[id]).length,isOpen=open.has(o.id)&&!A;
+    return`<div class="pk-outfit${isOpen?' open':''}"><div class="pk-ohead"${A?'':` onclick="clPackToggleOpen('${p.id}','${o.id}')"`}>${A?'':'<span class="pk-chev">›</span>'}<div class="pk-omini">${clMiniBoard(c,o)}</div><div style="flex:1;min-width:0"><div class="of-name">${escHtml(o.name)}</div><div class="of-meta">${done} of ${ids.length} packed</div></div>${A?clArrows(p.id,'outfit',o.id,i===0,i===outs.length-1):rm('clPackRemoveOutfit',o.id)}</div>${isOpen?`<div class="pk-comps">${ids.map(id=>pieceRow(clItem(c,id),'')).join('')}</div>`:''}</div>`;
+  };
+  const inOutfit=new Set();outs.forEach(o=>clOutfitItemIds(c,o).forEach(id=>inOutfit.add(id)));
+  const others=(p.extraItemIds||[]).filter(id=>!inOutfit.has(id)&&clItem(c,id));
+  const otherRows=others.map((id,i)=>A
+    ?`<div class="pk-row"><img class="pk-thumb" src="${clItem(c,id).thumb}" alt=""/><div style="flex:1;min-width:0"><div class="of-name">${escHtml(clItem(c,id).name)}</div></div>${clArrows(p.id,'extra',id,i===0,i===others.length-1)}</div>`
+    :pieceRow(clItem(c,id),'Added on its own',rm('clPackRemoveExtra',id))).join('');
+  const byOutfit=outs.map(outRow).join('')+(others.length?`<div class="of-meta" style="margin:14px 0 2px">Other pieces</div>${otherRows}`:'');
+  // all pieces: one list, grouped by category
+  const itemRow=e=>pieceRow(e.item,e.n?`In ${e.n} outfit${e.n!==1?'s':''}`:'Added on its own',e.extra?rm('clPackRemoveExtra',e.id):'');
   const groups=CLOSET_CATS.map(cat=>{const es=its.filter(e=>e.item.cat===cat);return es.length?`<div class="st-h" style="margin-top:14px"><span>${cat}</span><span>${es.length}</span></div>${es.map(itemRow).join('')}`:'';}).join('');
-  const customRows=cu.map(x=>`<label class="pk-row"><input type="checkbox" ${x.done?'checked':''} onchange="clPackCustomCheck('${p.id}','${x.id}',this.checked)"/><div style="flex:1;min-width:0;font-size:15px">${escHtml(x.text)}</div><button type="button" class="btn-ghost" style="padding:3px 9px" onclick="event.preventDefault();stSaveCustom('${p.id}','${x.id}')">Staple</button><button type="button" class="btn-ghost danger" style="padding:3px 9px" onclick="event.preventDefault();clPackRemoveCustom('${p.id}','${x.id}')">×</button></label>`).join('');
-  return`<div style="text-align:right" class="mb14"><button class="btn-ghost danger" onclick="clDeletePack('${p.id}')">Delete list</button></div>
+  const allOpen=outs.length>0&&outs.every(o=>open.has(o.id));
+  const outfitsHTML=sa=>`<div class="st-h"><span>Outfits &amp; pieces</span><span class="flex-center" style="gap:6px">${sa}</span></div>
+    ${A?'':`<div class="flex-between" style="margin-bottom:6px"><span class="wd-seg"><button class="${view==='outfit'?'active':''}" onclick="clPackSetView('${p.id}','outfit')">By outfit</button><button class="${view==='all'?'active':''}" onclick="clPackSetView('${p.id}','all')">All pieces</button></span><span class="flex-center" style="gap:6px">${view==='outfit'&&outs.length?`<button class="btn-ghost" style="padding:4px 10px" onclick="clPackExpandAll('${p.id}',${allOpen?'false':'true'})">${allOpen?'Collapse all':'Expand all'}</button>`:''}${pr.done?`<button class="btn-ghost" style="padding:4px 10px" onclick="clPackUncheck('${p.id}')">Reset ticks</button>`:''}</span></div>`}
+    ${(its.length||outs.length)?((view==='outfit'||A)?byOutfit:groups):`<p class="cl-hint">No pieces yet.</p>`}`;
+  const customRows=cu.map((x,i)=>A
+    ?`<div class="pk-row"><div style="flex:1;min-width:0;font-size:15px">${escHtml(x.text)}</div>${clArrows(p.id,'custom',x.id,i===0,i===cu.length-1)}</div>`
+    :`<label class="pk-row"><input type="checkbox" ${x.done?'checked':''} onchange="clPackCustomCheck('${p.id}','${x.id}',this.checked)"/><div style="flex:1;min-width:0;font-size:15px">${escHtml(x.text)}</div><button type="button" class="btn-ghost" style="padding:3px 9px" onclick="event.preventDefault();stSaveCustom('${p.id}','${x.id}')">Staple</button><button type="button" class="btn-ghost danger" style="padding:3px 9px" onclick="event.preventDefault();clPackRemoveCustom('${p.id}','${x.id}')">×</button></label>`).join('');
+  const customHTML=sa=>`<div class="st-h" style="margin-top:22px"><span>Everything else</span><span class="flex-center" style="gap:6px">${sa}</span></div>
+    ${customRows}
+    ${A?'':`<div class="flex-center" style="margin-top:10px;flex-wrap:nowrap"><input id="pk-custom" class="field-input" style="margin:0;flex:1" placeholder="Passport, chargers, swimwear…" onkeydown="if(event.key==='Enter')clPackAddCustom('${p.id}')"/><button class="btn-ghost" onclick="clPackAddCustom('${p.id}')">Add</button></div>`}`;
+  const SEC={staples:sa=>trip?stPackStaplesHTML(p,A,sa):'',outfits:outfitsHTML,custom:customHTML};
+  const order=clPackOrder(p).filter(k=>trip||k!=='staples');
+  const sections=order.map((k,i)=>SEC[k](A?clArrows(p.id,'section',k,i===0,i===order.length-1):'')).join('');
+  return`<div class="flex-between mb14"><button class="btn-ghost" onclick="pkArrange=!pkArrange;showSection('closet')">${A?'Done':'Rearrange'}</button>${A?'':`<button class="btn-ghost danger" onclick="clDeletePack('${p.id}')">Delete list</button>`}</div>
     <div class="of-tag">${p.type==='capsule'?'Capsule':'Trip'}</div>
     <div class="section-title" style="font-size:24px">${escHtml(p.name)}</div>
     <div class="st-bar-track" style="margin:10px 0 4px"><div class="st-bar-fill green" style="width:${pr.tot?pr.done/pr.tot*100:0}%"></div></div>
     <div class="of-meta" style="margin-bottom:14px">${pr.done} of ${pr.tot} packed · ${pr.pieces} piece${pr.pieces!==1?'s':''} from ${outs.length} outfit${outs.length!==1?'s':''}</div>
-    <div class="rf-add" style="margin:0 0 18px"><button class="btn-solid sm" onclick="clPackOpenOutfits('${p.id}')">Add outfits</button><button class="btn-ghost" onclick="clPackOpenPieces('${p.id}')">Add pieces</button></div>
-    ${p.type==='capsule'?'':stForgetHTML(p)}
-    ${p.type==='capsule'?'':stPackSectionHTML(p)}
-    <div class="st-h"><span>Outfits</span></div>
-    ${outs.length?`<div class="of-grid sm" style="margin-bottom:18px">${outs.map(o=>`<div class="of-pick">${clMiniBoard(c,o)}<div class="flex-between" style="flex-wrap:nowrap;gap:4px;margin-top:3px"><div class="of-name" style="font-size:12px">${escHtml(o.name)}</div><button class="btn-ghost danger" style="padding:0 6px;font-size:12px" onclick="clPackRemoveOutfit('${p.id}','${o.id}')">×</button></div></div>`).join('')}</div>`:``}
-    <div class="st-h"><span>Pack these</span><span class="flex-center" style="gap:6px">${pr.done?`<button class="btn-ghost" style="padding:4px 10px" onclick="clPackUncheck('${p.id}')">Reset ticks</button>`:''}</span></div>
-    ${groups||`<p class="cl-hint">No pieces yet.</p>`}
-    <div class="st-h" style="margin-top:22px"><span>Everything else</span></div>
-    ${customRows}
-    <div class="flex-center" style="margin-top:10px;flex-wrap:nowrap"><input id="pk-custom" class="field-input" style="margin:0;flex:1" placeholder="Passport, chargers, swimwear…" onkeydown="if(event.key==='Enter')clPackAddCustom('${p.id}')"/><button class="btn-ghost" onclick="clPackAddCustom('${p.id}')">Add</button></div>`;
+    ${A?'':`<div class="rf-add" style="margin:0 0 18px"><button class="btn-solid sm" onclick="clPackOpenOutfits('${p.id}')">Add outfits</button><button class="btn-ghost" onclick="clPackOpenPieces('${p.id}')">Add pieces</button></div>
+    ${trip?stForgetHTML(p):''}`}
+    ${trip?stPackSetupHTML(p,A):''}
+    ${sections}`;
 }
 function clNewPackModal(){
   const d=stData(),hasStaples=d.people.some(x=>x.items.length);
@@ -757,7 +803,7 @@ function clNewPackModal(){
     <label class="field-label">Type</label><select id="pk-type" class="field-input" onchange="document.getElementById('pk-trip').style.display=this.value==='trip'?'':'none'"><option value="trip">Trip</option><option value="capsule">Seasonal capsule</option></select>
     <div id="pk-trip"><label class="field-label">Days away</label><input id="pk-days" class="field-input" type="number" min="1" max="365" style="max-width:110px" placeholder="e.g. 7"/>
     ${d.people.length>1?`<label class="field-label">Who is going</label><div id="pk-who" class="tag-row">${d.people.map((x,i)=>`<button type="button" class="tag-pill${i===0?' active':''}" data-pid="${x.id}" onclick="this.classList.toggle('active')">${escHtml(x.name)}</button>`).join('')}</div>`:''}
-    <datalist id="occ-names">${(d.occasions||[]).map(n=>`<option value="${escHtml(n)}">`).join('')}</datalist>
+    
     <label class="field-label">Occasions</label><div id="pk-occs"></div>
     <div style="margin-bottom:16px"><button type="button" class="btn-ghost" onclick="stModalAddOcc()">+ Occasion</button></div>
     ${hasStaples?`<label style="display:flex;gap:10px;align-items:center;margin:4px 0 18px;font-size:15px"><input type="checkbox" id="pk-staples" checked/> Add my staples</label>`:''}</div>
@@ -769,11 +815,11 @@ function clSavePack(){
   const days=Math.max(0,Math.min(365,parseInt(dEl&&dEl.value,10)||0)),d=stData();
   let ppl=[].slice.call(document.querySelectorAll('#pk-who .tag-pill.active')).map(b=>b.dataset.pid);if(!ppl.length)ppl=[d.people[0].id];
   const c=closetData(),p={id:uid(),name,type,outfitIds:[],extraItemIds:[],custom:[],checked:{},date:Date.now()};
-  if(type==='trip'){p.days=days;p.peopleIds=ppl;p.staples=[];p.occasions=[].slice.call(document.querySelectorAll('#pk-occs .rf-row')).map(r=>({id:uid(),name:r.querySelector('.pk-on').value.replace(/\s+/g,' ').trim().slice(0,30),count:Math.max(1,Math.min(99,parseInt(r.querySelector('.pk-oc').value,10)||1))})).filter(o=>o.name);if(p.occasions.length){const sd=stData();p.occasions.forEach(o=>stRememberOcc(sd,o.name));stSave(sd);}const on=document.getElementById('pk-staples');if(on&&on.checked)stGenerate(p,ppl);}
+  if(type==='trip'){p.days=days;p.peopleIds=ppl;p.staples=[];p.occasions=[].slice.call(document.querySelectorAll('#pk-occs .rf-row')).map(r=>({id:uid(),name:stOccValue(r),count:Math.max(1,Math.min(99,parseInt(r.querySelector('.pk-oc').value,10)||1))})).filter(o=>o.name);if(p.occasions.length){const sd=stData();p.occasions.forEach(o=>stRememberOcc(sd,o.name));stSave(sd);}const on=document.getElementById('pk-staples');if(on&&on.checked)stGenerate(p,ppl);}
   c.packing.push(p);saveCloset(c);closetPackId=p.id;closeModal();showSection('closet');
 }
-function clOpenPack(id){closetPackId=id;showSection('closet');}
-function clClosePack(){closetPackId=null;showSection('closet');}
+function clOpenPack(id){pkArrange=false;closetPackId=id;showSection('closet');}
+function clClosePack(){pkArrange=false;closetPackId=null;showSection('closet');}
 function clPackMutate(pid,fn,reopen){const c=closetData(),p=c.packing.find(x=>x.id===pid);if(!p)return;fn(p,c);saveCloset(c);showSection('closet');if(reopen)reopen(pid);}
 function clPackCheck(pid,id,on){clPackMutate(pid,p=>{p.checked=p.checked||{};if(on)p.checked[id]=true;else delete p.checked[id];});}
 function clPackCustomCheck(pid,cid,on){clPackMutate(pid,p=>{const x=(p.custom||[]).find(y=>y.id===cid);if(x)x.done=on;});}
